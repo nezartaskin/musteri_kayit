@@ -1,4 +1,10 @@
-import os, re, sqlite3, subprocess, sys, webbrowser
+import io, json, os, queue, re, smtplib, sqlite3, ssl, subprocess, sys, threading, webbrowser, zipfile
+import urllib.request
+from email.message import EmailMessage
+try:
+    from surum import SURUM, REPO  # GitHub derlemesi oluşturur
+except ImportError:
+    SURUM, REPO = 0, ""
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 from datetime import date, datetime, timedelta
@@ -379,13 +385,13 @@ def rapor_resmi(a, b, grup, yazi="arial.ttf", kalin="arialbd.ttf"):
     f, fk, fb = ImageFont.truetype(yazi, 15), ImageFont.truetype(kalin, 15), ImageFont.truetype(kalin, 20)
     c.text((20, 15), f"Kazanç Raporu: {trt(a)} - {trt(b)}   ({genel[0]} iş)", fill="#0F172A", font=fb)
     for n, (ad, renk) in enumerate((("TOPLAM", "#0F172A"), ("MALİYET", "#F59E0B"), ("NET KÂR", "#7C3AED"),
-                                    ("NEZAR", "#2563EB"), ("MURAT", "#10B981"))):
+                                    ("NEZAR", "#1D4ED8"), ("MURAT", "#047857"))):
         x = 20 + n * 214
         c.rounded_rectangle((x, 55, x + 204, 125), 10, fill=renk)
         c.text((x + 12, 67), ad, fill="white", font=f)
         c.text((x + 12, 92), tl(genel[n + 1]), fill="white", font=fb)
-    dilimler = [("Maliyet", max(genel[2], 0), "#F59E0B"), ("Nezar", max(genel[4], 0), "#2563EB"),
-                ("Murat", max(genel[5], 0), "#10B981")]
+    dilimler = [("Maliyet", max(genel[2], 0), "#F59E0B"), ("Nezar", max(genel[4], 0), "#1D4ED8"),
+                ("Murat", max(genel[5], 0), "#047857")]
     toplam = sum(d[1] for d in dilimler)
     c.text((20, 145), "Kazanç Dağılımı", fill="#0F172A", font=fb)
     if toplam:
@@ -409,9 +415,9 @@ def rapor_resmi(a, b, grup, yazi="arial.ttf", kalin="arialbd.ttf"):
         son = n == len(satirlar) - 1
         zemin = "#0F172A" if n == 0 else "#FFF3B0" if son else "#F1F5F9" if n % 2 == 0 else "white"
         for k, (deger, gen) in enumerate(zip(satir, genislikler)):
-            renk = {5: "#2563EB", 6: "#10B981"}.get(k)
+            renk = {5: "#1D4ED8", 6: "#047857"}.get(k)
             c.rectangle((x, y, x + gen, y + 30), fill=renk if renk and n == 0 else zemin, outline="#94A3B8")
-            yazi_tipi = fk if n == 0 or son else f
+            yazi_tipi = fk if n == 0 or son or renk else f
             sol_bosluk = 8 if k == 0 or n == 0 else gen - 8 - c.textlength(str(deger), font=yazi_tipi)
             c.text((x + sol_bosluk, y + 7), str(deger), fill="white" if n == 0 else renk or "#0F172A", font=yazi_tipi)
             x += gen
@@ -602,4 +608,157 @@ def yenile():
 
 temizle()
 yenile()
+# ---------- ÖDEME GÖRÜNTÜSÜ ----------
+def odeme_goruntu():
+    yol = dosya_sec("odemeler", ".png")
+    if not yol:
+        return
+    def cek():
+        try:
+            from PIL import ImageGrab
+            pencere.lift()
+            pencere.update()
+            x, y = s_odeme.winfo_rootx(), s_odeme.winfo_rooty()
+            ImageGrab.grab((x, y, x + s_odeme.winfo_width(), y + s_odeme.winfo_height())).save(yol)
+            whatsapp_paylas(yol)
+        except Exception as hata:
+            messagebox.showerror("Kaydedilemedi", str(hata))
+    pencere.after(600, cek)
+
+ttk.Button(arac, text="Ekran Görüntüsü / WhatsApp", command=odeme_goruntu).pack(side="right", padx=5)
+
+# ---------- YEDEKLEME VE E-POSTA ----------
+ALICI = "doctormobile0333@gmail.com"
+AYAR_KLASORU = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "MusteriKayit")
+os.makedirs(AYAR_KLASORU, exist_ok=True)
+SIFRE_DOSYASI = os.path.join(AYAR_KLASORU, "mail.key")
+GONDERIM_DOSYASI = os.path.join(AYAR_KLASORU, "son_gonderim.txt")
+mesajlar = queue.Queue()
+
+def oku(yol):
+    try:
+        with open(yol, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+def yaz_dosya(yol, metin):
+    with open(yol, "w", encoding="utf-8") as f:
+        f.write(metin)
+
+def yedek_al():
+    klasor = os.path.join(KLASOR, "yedek")
+    os.makedirs(klasor, exist_ok=True)
+    hedef = os.path.join(klasor, f"musteri_{date.today():%Y-%m-%d}.db")
+    kaynak, kopya = sqlite3.connect(os.path.join(KLASOR, "musteri.db")), sqlite3.connect(hedef)
+    with kopya:
+        kaynak.backup(kopya)
+    kaynak.close()
+    kopya.close()
+    for eski in sorted(f for f in os.listdir(klasor) if f.startswith("musteri_"))[:-30]:
+        os.remove(os.path.join(klasor, eski))
+    return hedef
+
+def mail_gonder(zorla):
+    try:
+        yol = yedek_al()
+        sifre = oku(SIFRE_DOSYASI)
+        if not sifre:
+            return mesajlar.put("Yedek alındı. E-posta için Gmail uygulama şifresi girilmedi.")
+        if not zorla and oku(GONDERIM_DOSYASI) == date.today().isoformat():
+            return mesajlar.put("Bugünkü yedek e-postası zaten gönderildi.")
+        paket = io.BytesIO()
+        with zipfile.ZipFile(paket, "w", zipfile.ZIP_DEFLATED) as z:
+            z.write(yol, os.path.basename(yol))
+        m = EmailMessage()
+        m["From"] = m["To"] = ALICI
+        m["Subject"] = f"Müşteri veritabanı yedeği {date.today():%d.%m.%Y}"
+        m.set_content("Veritabanı yedeği ektedir.")
+        m.add_attachment(paket.getvalue(), maintype="application", subtype="zip",
+                         filename=os.path.basename(yol) + ".zip")
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30, context=ssl.create_default_context()) as sunucu:
+            sunucu.login(ALICI, sifre)
+            sunucu.send_message(m)
+        yaz_dosya(GONDERIM_DOSYASI, date.today().isoformat())
+        mesajlar.put(f"Yedek {ALICI} adresine gönderildi.")
+    except Exception as hata:
+        mesajlar.put(f"Yedekleme / e-posta hatası: {hata}")
+
+def yedekle(zorla=False):
+    yedek_durum.config(text="Yedekleniyor...")
+    threading.Thread(target=mail_gonder, args=(zorla,), daemon=True).start()
+
+def mesaj_izle():
+    while not mesajlar.empty():
+        yedek_durum.config(text=mesajlar.get())
+    pencere.after(500, mesaj_izle)
+
+def sifre_kaydet():
+    sifre = sifre_kutusu.get().replace(" ", "")
+    if sifre:
+        yaz_dosya(SIFRE_DOSYASI, sifre)
+        sifre_kutusu.delete(0, "end")
+        yedekle(True)
+
+# ---------- GÜNCELLEME ----------
+def guncelle():
+    if not REPO or not getattr(sys, "frozen", False):
+        return messagebox.showinfo("Güncelleme", "Güncelleme yalnızca GitHub'da üretilen exe ile çalışır.")
+    try:
+        istek = urllib.request.Request(f"https://api.github.com/repos/{REPO}/releases/latest",
+                                       headers={"User-Agent": "MusteriKayit"})
+        with urllib.request.urlopen(istek, timeout=20) as cevap:
+            son = json.load(cevap)
+        yeni = int(son["tag_name"].lstrip("v"))
+        if yeni <= SURUM:
+            return messagebox.showinfo("Güncelleme", f"Programınız güncel (sürüm {SURUM}).")
+        if not messagebox.askyesno("Güncelleme", f"Sürüm {yeni} hazır. Şimdi güncellensin mi?"):
+            return
+        dosya = next(a for a in son["assets"] if a["name"] == "MusteriKayit.exe")
+        exe = sys.executable
+        urllib.request.urlretrieve(dosya["browser_download_url"], exe + ".yeni")
+        if os.path.getsize(exe + ".yeni") != dosya["size"]:
+            raise OSError("İndirme eksik kaldı, tekrar deneyin.")
+        yedek_al()
+        os.replace(exe, exe + ".eski")
+        try:
+            os.replace(exe + ".yeni", exe)
+        except OSError:
+            os.replace(exe + ".eski", exe)
+            raise
+        subprocess.Popen([exe], env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
+        pencere.destroy()
+    except Exception as hata:
+        messagebox.showerror("Güncellenemedi", str(hata))
+
+# ---------- HAKKINDA ----------
+s_hakkinda = ttk.Frame(defter, padding=20)
+defter.add(s_hakkinda, text="Hakkında")
+
+def bolum(baslik):
+    k = ttk.LabelFrame(s_hakkinda, text=baslik, padding=14)
+    k.pack(fill="x", pady=8)
+    return k
+
+k = bolum("Program Hakkında")
+ttk.Label(k, text="Müşteri Kayıt ve Kazanç Takibi: müşteri kayıtları, raporlar ve ödemeler.").pack(anchor="w")
+ttk.Label(k, text=f"Sürüm: {SURUM or 'yerel'}", font=("Segoe UI", 14, "bold")).pack(anchor="w", pady=6)
+ttk.Button(k, text="Güncelle", style="Ana.TButton", command=guncelle).pack(anchor="w")
+k = bolum("Otomatik Yedekleme")
+ttk.Label(k, text=f"Her gün ilk açılışta yedek alınır ve {ALICI} adresine gönderilir.").pack(anchor="w")
+ttk.Label(k, text="Gmail uygulama şifresi (bir kez girilir):").pack(anchor="w", pady=(8, 2))
+sifre_kutusu = ttk.Entry(k, show="*", width=30)
+sifre_kutusu.pack(anchor="w")
+ttk.Button(k, text="Şifreyi Kaydet", command=sifre_kaydet).pack(anchor="w", pady=6)
+ttk.Button(k, text="Şimdi Yedekle ve Gönder", command=lambda: yedekle(True)).pack(anchor="w")
+yedek_durum = ttk.Label(k, wraplength=800)
+yedek_durum.pack(anchor="w", pady=6)
+
+try:
+    os.remove(sys.executable + ".eski") if getattr(sys, "frozen", False) else None
+except OSError:
+    pass
+mesaj_izle()
+yedekle()
+
 pencere.mainloop()
