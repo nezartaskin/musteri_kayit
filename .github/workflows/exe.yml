@@ -1,7 +1,10 @@
 name: exe-olustur
 on:
   push:
+    paths: ["musteri_kayit.py", ".github/workflows/exe.yml"]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -10,9 +13,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - run: |
+          Set-Content -Encoding ascii surum.py "SURUM = ${{ github.run_number }}", "REPO = '${{ github.repository }}'"
       - run: pip install pyinstaller reportlab pillow
       - run: pyinstaller --onefile --noconsole --hidden-import PIL._tkinter_finder --collect-all reportlab --name MusteriKayit musteri_kayit.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MusteriKayit
-          path: dist/MusteriKayit.exe
+      - run: gh release create "v${{ github.run_number }}" dist/MusteriKayit.exe --title "Surum ${{ github.run_number }}" --notes "Guncelleme" --latest
+        env:
+          GH_TOKEN: ${{ github.token }}
