@@ -1,0 +1,18 @@
+name: exe-olustur
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyinstaller reportlab pillow
+      - run: pyinstaller --onefile --noconsole --hidden-import PIL._tkinter_finder --collect-all reportlab --name MusteriKayit musteri_kayit.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MusteriKayit
+          path: dist/MusteriKayit.exe
