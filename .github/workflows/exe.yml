@@ -1,3 +1,4 @@
+
 name: exe-olustur
 on:
   push:
@@ -16,7 +17,11 @@ jobs:
       - run: |
           Set-Content -Encoding ascii surum.py "SURUM = ${{ github.run_number }}", "REPO = '${{ github.repository }}'"
       - run: pip install pyinstaller reportlab pillow
-      - run: pyinstaller --onefile --noconsole --hidden-import PIL._tkinter_finder --collect-all reportlab --name MusteriKayit musteri_kayit.py
+      - shell: bash
+        run: |
+          python -c "import re,base64; s=open('musteri_kayit.py',encoding='utf-8').read(); open('logo.ico','wb').write(base64.b64decode(re.search(\"IKON_B64 = '([^']+)'\",s).group(1)))"
+      - run: pyinstaller --onefile --icon logo.ico --noconsole --hidden-import PIL._tkinter_finder --collect-all reportlab --name MusteriKayit musteri_kayit.py
       - run: gh release create "v${{ github.run_number }}" dist/MusteriKayit.exe --title "Surum ${{ github.run_number }}" --notes "Guncelleme" --latest
         env:
           GH_TOKEN: ${{ github.token }}
+ 
