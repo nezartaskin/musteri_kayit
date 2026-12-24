@@ -1,4 +1,4 @@
-import io, json, os, queue, re, smtplib, sqlite3, ssl, subprocess, sys, threading, webbrowser, zipfile
+import csv, io, json, os, queue, re, smtplib, sqlite3, ssl, subprocess, sys, threading, time, webbrowser, zipfile
 import urllib.request
 from email.message import EmailMessage
 try:
@@ -37,6 +37,33 @@ def trt(s):
 
 def tl(x):
     return f"{x:,.2f}".replace(",", "#").replace(".", ",").replace("#", ".") + " TL"
+
+TEL_ON = "+90 5"
+
+def tel_bicim(t):
+    d = re.sub(r"\D", "", t)
+    if len(d) == 12 and d.startswith("90"):
+        d = d[2:]
+    elif len(d) == 11 and d.startswith("0"):
+        d = d[1:]
+    if len(d) == 10 and d[0] == "5":
+        return f"+90 {d[:3]} {d[3:6]} {d[6:8]} {d[8:]}"
+    return t
+
+def tel_yaz(metin):
+    if metin.startswith(TEL_ON):
+        d = re.sub(r"\D", "", metin[len(TEL_ON):])
+    elif metin.startswith("+") and len(re.sub(r"\D", "", metin)) < 12:
+        d = ""
+    else:
+        d = re.sub(r"\D", "", metin)
+    for on in ("905", "05", "5"):
+        if len(d) > 9 and d.startswith(on):
+            d = d[len(on):]
+            break
+    d = d[:9]
+    parcalar = [p for p in (d[2:5], d[5:7], d[7:9]) if p]
+    return " ".join([TEL_ON + d[:2]] + parcalar)
 
 def bugun():
     return date.today().strftime("%d.%m.%Y")
@@ -268,7 +295,9 @@ def temizle():
     yuzde = giris["yuzde"].get()
     for e in giris.values():
         e.delete(0, "end")
+    kopya_btn.pack_forget()
     giris["tarih"].insert(0, bugun())
+    giris["tel"].insert(0, TEL_ON)
     son = (db.execute("SELECT deger FROM ayar WHERE anahtar='kur'").fetchone()
            or db.execute("SELECT kur FROM kayit WHERE kur>0 ORDER BY id DESC").fetchone())
     kur = f"{float(son[0]):g}".replace(".", ",") if son else ""
@@ -290,6 +319,10 @@ def kaydet():
     if h[0] and not h[1]:
         return messagebox.showerror("Hata", "Dolar kurunu girin.")
     v = [tarih] + [giris[k].get().strip() for k in ("ad", "tel", "model", "ariza", "malzeme")] + list(h)
+    if v[2] == TEL_ON:
+        v[2] = ""
+    elif v[2].startswith(TEL_ON) and len(v[2]) != 17:
+        return messagebox.showerror("Hata", "Telefon numarası eksik: +90 5XX XXX XX XX")
     with db:
         if duzenlenen:
             db.execute("UPDATE kayit SET tarih=?,ad=?,tel=?,model=?,ariza=?,malzeme=?,usd=?,kur=?,fiyat=?,"
@@ -297,8 +330,6 @@ def kaydet():
         else:
             db.execute("INSERT INTO kayit(tarih,ad,tel,model,ariza,malzeme,usd,kur,fiyat,yuzde,maliyet,kar,"
                        "nezar,murat) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", v)
-            if h[1]:
-                db.execute("INSERT OR REPLACE INTO ayar VALUES('kur',?)", (str(h[1]),))
     temizle()
     yenile()
     messagebox.showinfo("Tamam", "Kayıt yapıldı.")
@@ -321,6 +352,43 @@ for e in giris.values():
     e.bind("<Return>", enter_kaydet)
     e.bind("<KP_Enter>", enter_kaydet)
 
+def tel_duzelt(e):
+    if e.keysym in ("Left", "Right", "Home", "End", "Tab", "Return", "KP_Enter", "Shift_L", "Shift_R",
+                    "Control_L", "Control_R"):
+        return
+    kutu_tel = giris["tel"]
+    eski = kutu_tel.get()
+    yeni = tel_yaz(eski)
+    if yeni != eski:
+        kutu_tel.delete(0, "end")
+        kutu_tel.insert(0, yeni)
+        kutu_tel.icursor("end")
+
+giris["tel"].bind("<KeyRelease>", tel_duzelt)
+giris["tel"].bind("<<Paste>>", lambda e: pencere.after_idle(lambda: tel_duzelt(type("O", (), {"keysym": ""}))), add="+")
+
+def kur_sakla(kutu_kur):
+    try:
+        kur = sayi(kutu_kur.get(), False)
+    except ValueError:
+        return
+    if kur and not duzenlenen:
+        with db:
+            db.execute("INSERT OR REPLACE INTO ayar VALUES('kur',?)", (str(kur),))
+
+for k_kutu in (giris["kur"], cevir[1]):
+    k_kutu.bind("<KeyRelease>", lambda e: kur_sakla(e.widget), add="+")
+    k_kutu.bind("<<Paste>>", lambda e: pencere.after_idle(kur_sakla, e.widget), add="+")
+
+def kopya_olustur():
+    global duzenlenen
+    eski, duzenlenen = duzenlenen, None
+    if kaydet():
+        duzenlenen = eski
+
+kopya_btn = tk.Button(dugmeler, text="Ekstra Kopya Oluştur", command=kopya_olustur, bg="#EA580C", fg="white",
+                      relief="flat", font=("Segoe UI", 12, "bold"), cursor="hand2", padx=14, pady=8)
+
 # ---------- KAYITLAR ----------
 ust = ttk.Frame(s_kayit)
 ust.pack(fill="x")
@@ -334,8 +402,8 @@ def kayitlari_goster(*_):
     q = ara.get().strip().casefold()
     satirlar = []
     for r in db.execute("SELECT * FROM kayit ORDER BY tarih DESC, id DESC"):
-        if q in f"{r[2]} {r[3]} {r[4]}".casefold():
-            satirlar.append((r[0], (trt(r[1]), *r[2:7], f"{r[7]:g}", f"{r[8]:g}", tl(r[9]),
+        if q in f"{r[2]} {r[3]} {tel_bicim(r[3] or '')} {r[4]}".casefold():
+            satirlar.append((r[0], (trt(r[1]), r[2], tel_bicim(r[3] or ""), *r[4:7], f"{r[7]:g}", f"{r[8]:g}", tl(r[9]),
                                     f"{r[10]:g}", *map(tl, r[11:15]))))
     doldur(t_kayit, satirlar)
 
@@ -352,7 +420,11 @@ def duzenle():
             v = str(v).replace(".", ",")
         giris[k].delete(0, "end")
         giris[k].insert(0, v)
+    numara = tel_bicim(r[3] or "") or TEL_ON
+    giris["tel"].delete(0, "end")
+    giris["tel"].insert(0, numara)
     kaydet_btn.config(text="Değişikliği Kaydet")
+    kopya_btn.pack(side="left", fill="y", padx=(8, 0))
     hesapla()
     defter.select(s_form)
 
@@ -371,65 +443,124 @@ ttk.Button(ust, text="Düzenle", command=duzenle).pack(side="left", padx=5)
 ttk.Button(ust, text="Sil", command=lambda: sil(t_kayit, "kayit")).pack(side="left")
 
 # ---------- RAPORLAR ----------
-def rapor_resmi(a, b, grup, yazi="arial.ttf", kalin="arialbd.ttf"):
+def rapor_resmi(a, b, grup, acik=(), karsi=None, yazi="arial.ttf", kalin="arialbd.ttf"):
     from PIL import Image, ImageDraw, ImageFont
-    donemler, genel = {}, [0] * 6
     aylar = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos",
              "Eylül", "Ekim", "Kasım", "Aralık")
-    for t, *d in db.execute("SELECT tarih,fiyat,maliyet,kar,nezar,murat FROM kayit "
-                            "WHERE tarih BETWEEN ? AND ? ORDER BY tarih DESC", (a, b)):
-        g = date.fromisoformat(t)
+    f, fk = ImageFont.truetype(yazi, 14), ImageFont.truetype(kalin, 14)
+    fb = ImageFont.truetype(kalin, 20)
+    MAVI_N, YESIL_M = "#1D4ED8", "#047857"
+
+    def ekle(sozluk, anahtar, d):
+        sozluk[anahtar] = [x + y for x, y in zip(sozluk.get(anahtar, [0] * 6), [1] + d)]
+
+    def veriler(ilk, son):
+        for t, *d in db.execute("SELECT tarih,fiyat,maliyet,kar,nezar,murat FROM kayit "
+                                "WHERE tarih BETWEEN ? AND ? ORDER BY tarih DESC", (ilk, son)):
+            yield date.fromisoformat(t), d
+
+    def tablo_ciz(c, y, satirlar, gen, renkler):
+        for stil, hucreler in satirlar:
+            x = 20
+            for k, (deger, w) in enumerate(zip(hucreler, gen)):
+                renk = renkler.get(k)
+                zemin = {"baslik": renk or "#0F172A", "yil": "#DBEAFE", "toplam": "#FFF3B0"}.get(stil, "white")
+                c.rectangle((x, y, x + w, y + 30), fill=zemin, outline="#94A3B8")
+                tip = fk if stil or renk else f
+                bosluk = 8 if k == 0 or stil == "baslik" else w - 8 - c.textlength(str(deger), font=tip)
+                c.text((x + bosluk, y + 8), str(deger), font=tip,
+                       fill="white" if stil == "baslik" else renk or "#0F172A")
+                x += w
+            y += 30
+
+    def pasta(c, x, y, g):
+        dilimler = [("Maliyet", max(g[2], 0), "#F59E0B"), ("Nezar", max(g[4], 0), MAVI_N),
+                    ("Murat", max(g[5], 0), YESIL_M)]
+        toplam = sum(d[1] for d in dilimler)
+        aci = -90
+        for n, (ad, deger, renk) in enumerate(dilimler):
+            oran = deger / toplam if toplam else 0
+            if deger:
+                c.pieslice((x, y, x + 220, y + 220), aci, aci + 360 * oran, fill=renk, outline="white", width=2)
+            aci += 360 * oran
+            c.rectangle((x + 240, y + 60 + n * 45, x + 258, y + 78 + n * 45), fill=renk)
+            c.text((x + 268, y + 54 + n * 45), f"{ad} (%{oran * 100:.1f})", fill="#0F172A", font=fk)
+            c.text((x + 268, y + 72 + n * 45), tl(deger), fill="#0F172A", font=f)
+
+    if karsi:
+        y1, y2, tur = karsi
+        gruplar, adlar, genel = [{}, {}], {}, [[0] * 6, [0] * 6]
+        for i, yil in enumerate((y1, y2)):
+            bas_g, son_g = date(yil, 1, 1), date(yil, 12, 31)
+            if tur == "Haftalık":
+                bas_g, son_g = date.fromisocalendar(yil, 1, 1), date(yil, 12, 28)
+                son_g = date.fromisocalendar(yil, son_g.isocalendar()[1], 7)
+            for g, d in veriler(bas_g.isoformat(), son_g.isoformat()):
+                if tur == "Aylık":
+                    anahtar = g.month
+                elif tur == "Haftalık":
+                    anahtar = g.isocalendar()[1]
+                    adlar[anahtar] = f"{anahtar}. Hafta ({aylar[g.month - 1]})"
+                else:
+                    anahtar = 1
+                ekle(gruplar[i], anahtar, d)
+                genel[i] = [x + z for x, z in zip(genel[i], [1] + d)]
+        if tur == "Aylık":
+            adlar = dict(enumerate(aylar, 1))
+        elif tur == "Yıllık":
+            adlar = {1: "Tüm Yıl"}
+
+        def satir(ad, p, q):
+            return (ad, f"{p[0]} / {q[0]}", tl(p[1]), tl(q[1]), tl(q[1] - p[1]), tl(p[4]), tl(q[4]),
+                    tl(p[5]), tl(q[5]))
+        satirlar = [("baslik", ("Dönem", "İş", f"Toplam {y1}", f"Toplam {y2}", "Fark", f"Nezar {y1}",
+                                f"Nezar {y2}", f"Murat {y1}", f"Murat {y2}"))]
+        satirlar += [("", satir(adlar[k], gruplar[0].get(k, [0] * 6), gruplar[1].get(k, [0] * 6)))
+                     for k in sorted(adlar)]
+        satirlar.append(("toplam", satir("TOPLAM", *genel)))
+        img = Image.new("RGB", (1200, 340 + 30 * len(satirlar)), "white")
+        c = ImageDraw.Draw(img)
+        c.text((20, 15), f"{y1} - {y2} Karşılaştırması ({tur})", fill="#0F172A", font=fb)
+        for i, yil in enumerate((y1, y2)):
+            c.text((20 + i * 580, 55), f"{yil}: {tl(genel[i][1])}", fill="#0F172A", font=fb)
+            pasta(c, 20 + i * 580, 90, genel[i])
+        tablo_ciz(c, 330, satirlar, (100, 80, 140, 150, 150, 130, 130, 140, 140),
+                  {5: MAVI_N, 6: MAVI_N, 7: YESIL_M, 8: YESIL_M})
+        img.tiklama = []
+        return img
+
+    yillar, genel = {}, [0] * 6
+    for g, d in veriler(a, b):
         if grup == "Haftalık":
             pzt = g - timedelta(days=g.weekday())
             ad = f"{aylar[g.month - 1]} ({pzt:%d.%m} - {pzt + timedelta(days=6):%d.%m})"
-            if pzt.year != g.year or (pzt + timedelta(days=6)).year != g.year:
-                ad += f" {g.year}"
         else:
             ad = f"{aylar[g.month - 1]} {g.year}" if grup == "Aylık" else str(g.year)
-        satir = [1] + d
-        donemler[ad] = [x + y for x, y in zip(donemler.get(ad, [0] * 6), satir)]
-        genel = [x + y for x, y in zip(genel, satir)]
-    img = Image.new("RGB", (1100, 560 + 30 * len(donemler)), "white")
+        ekle(yillar.setdefault(g.year, {}), ad, d)
+        genel = [x + z for x, z in zip(genel, [1] + d)]
+
+    def satir(ad, v):
+        return (ad, v[0], *map(tl, v[1:]))
+    satirlar, yil_satirlari = [("baslik", ("Dönem", "İş", "Toplam", "Maliyet", "Net Kâr", "Nezar", "Murat"))], []
+    for yil in sorted(yillar, reverse=True):
+        toplam = [sum(s) for s in zip(*yillar[yil].values())]
+        yil_satirlari.append((len(satirlar), yil))
+        satirlar.append(("yil", satir(f"{'−' if yil in acik else '+'}  {yil} Dönemi", toplam)))
+        if yil in acik:
+            satirlar += [("", satir("      " + ad, v)) for ad, v in yillar[yil].items()]
+    satirlar.append(("toplam", satir("TOPLAM", genel)))
+    img = Image.new("RGB", (1100, 450 + 30 * len(satirlar)), "white")
     c = ImageDraw.Draw(img)
-    f, fk, fb = ImageFont.truetype(yazi, 15), ImageFont.truetype(kalin, 15), ImageFont.truetype(kalin, 20)
     c.text((20, 15), f"Kazanç Raporu: {trt(a)} - {trt(b)}   ({genel[0]} iş)", fill="#0F172A", font=fb)
     for n, (ad, renk) in enumerate((("TOPLAM", "#0F172A"), ("MALİYET", "#F59E0B"), ("NET KÂR", "#7C3AED"),
-                                    ("NEZAR", "#1D4ED8"), ("MURAT", "#047857"))):
+                                    ("NEZAR", MAVI_N), ("MURAT", YESIL_M))):
         x = 20 + n * 214
         c.rounded_rectangle((x, 55, x + 204, 125), 10, fill=renk)
-        c.text((x + 12, 67), ad, fill="white", font=f)
+        c.text((x + 12, 67), ad, fill="white", font=fk)
         c.text((x + 12, 92), tl(genel[n + 1]), fill="white", font=fb)
-    dilimler = [("Maliyet", max(genel[2], 0), "#F59E0B"), ("Nezar", max(genel[4], 0), "#1D4ED8"),
-                ("Murat", max(genel[5], 0), "#047857")]
-    toplam = sum(d[1] for d in dilimler)
-    c.text((20, 145), "Kazanç Dağılımı", fill="#0F172A", font=fb)
-    if toplam:
-        bas_aci = -90
-        for n, (ad, deger, renk) in enumerate(dilimler):
-            son_aci = bas_aci + 360 * deger / toplam
-            if deger:
-                c.pieslice((120, 180, 420, 480), bas_aci, son_aci, fill=renk, outline="white", width=2)
-            bas_aci = son_aci
-            y = 260 + n * 55
-            c.rectangle((500, y, 524, y + 24), fill=renk)
-            c.text((540, y + 3), f"{ad}:  {tl(deger)}   (%{deger / toplam * 100:.1f})", fill="#0F172A", font=fb)
-    else:
-        c.text((20, 200), "Bu aralıkta kayıt yok.", fill="#475569", font=f)
-    basliklar = ("Dönem", "İş", "Toplam", "Maliyet", "Net Kâr", "Nezar", "Murat")
-    satirlar = [basliklar] + [(ad, v[0], *map(tl, v[1:])) for ad, v in donemler.items()]
-    satirlar.append(("TOPLAM", genel[0], *map(tl, genel[1:])))
-    genislikler = (210, 55, 165, 150, 165, 150, 175)
-    for n, satir in enumerate(satirlar):
-        y, x = 495 + n * 30, 20
-        son = n == len(satirlar) - 1
-        zemin = "#0F172A" if n == 0 else "#FFF3B0" if son else "#F1F5F9" if n % 2 == 0 else "white"
-        for k, (deger, gen) in enumerate(zip(satir, genislikler)):
-            renk = {5: "#1D4ED8", 6: "#047857"}.get(k)
-            c.rectangle((x, y, x + gen, y + 30), fill=renk if renk and n == 0 else zemin, outline="#94A3B8")
-            yazi_tipi = fk if n == 0 or son or renk else f
-            sol_bosluk = 8 if k == 0 or n == 0 else gen - 8 - c.textlength(str(deger), font=yazi_tipi)
-            c.text((x + sol_bosluk, y + 7), str(deger), fill="white" if n == 0 else renk or "#0F172A", font=yazi_tipi)
-            x += gen
+    pasta(c, 280, 160, genel)
+    tablo_ciz(c, 420, satirlar, (280, 55, 155, 140, 150, 140, 140), {5: MAVI_N, 6: YESIL_M})
+    img.tiklama = [(420 + 30 * n, 450 + 30 * n, yil) for n, yil in yil_satirlari]
     return img
 
 ust = ttk.Frame(s_rapor)
@@ -443,9 +574,24 @@ for yazi in ("Başlangıç:", "Bitiş:"):
 bas, bit = girisler
 bas.insert(0, date.today().replace(month=1, day=1).strftime("%d.%m.%Y"))
 bit.insert(0, bugun())
-grup = ttk.Combobox(ust, values=("Haftalık", "Aylık", "Yıllık"), state="readonly", width=9)
+grup = ttk.Combobox(ust, values=("Haftalık", "Aylık", "Yıllık", "2 Yıllık"), state="readonly", width=9)
 grup.set("Aylık")
 grup.pack(side="left", padx=4)
+kiyas = ttk.Frame(s_rapor)
+acik_yillar = set()
+
+def kiyas_secim(metin, degerler, secili, gen):
+    ttk.Label(kiyas, text=metin).pack(side="left", padx=(0, 4))
+    k = ttk.Combobox(kiyas, values=degerler, state="readonly", width=gen)
+    k.set(secili)
+    k.pack(side="left", padx=(0, 12))
+    k.bind("<<ComboboxSelected>>", lambda e: raporla())
+    return k
+
+yil_listesi = list(range(2024, date.today().year + 3))
+yil1 = kiyas_secim("1. Yıl:", yil_listesi, date.today().year - 1, 6)
+yil2 = kiyas_secim("2. Yıl:", yil_listesi, date.today().year, 6)
+kiyas_tur = kiyas_secim("Karşılaştırma:", ("Aylık", "Haftalık", "Yıllık"), "Aylık", 10)
 alan = ttk.Frame(s_rapor)
 alan.pack(fill="both", expand=True)
 tuval = tk.Canvas(alan, bg="white", highlightthickness=0)
@@ -460,7 +606,13 @@ def raporla(*_):
     try:
         a, b = iso(bas.get()), iso(bit.get())
         from PIL import ImageTk
-        rapor["resim"] = rapor_resmi(a, b, grup.get())
+        karsi = None
+        if grup.get() == "2 Yıllık":
+            kiyas.pack(fill="x", pady=(0, 6), before=alan)
+            karsi = (int(yil1.get()), int(yil2.get()), kiyas_tur.get())
+        else:
+            kiyas.pack_forget()
+        rapor["resim"] = rapor_resmi(a, b, grup.get(), acik_yillar, karsi)
         rapor["foto"] = ImageTk.PhotoImage(rapor["resim"])
     except ValueError:
         return messagebox.showerror("Hata", "Tarih GG.AA.YYYY şeklinde olmalı.")
@@ -492,6 +644,15 @@ for yazi, ilk in (("Bu Hafta", bugun_t - timedelta(days=bugun_t.weekday())), ("B
 ttk.Button(ust, text="PDF Kaydet", command=lambda: rapor_kaydet(".pdf")).pack(side="left", padx=(10, 4))
 ttk.Button(ust, text="Ekran Görüntüsü Kaydet", command=lambda: rapor_kaydet(".png")).pack(side="left")
 grup.bind("<<ComboboxSelected>>", raporla)
+
+def rapor_tikla(e):
+    y = tuval.canvasy(e.y)
+    for ust_y, alt_y, yil in rapor["resim"].tiklama:
+        if ust_y <= y < alt_y and grup.get() != "Yıllık":
+            acik_yillar.symmetric_difference_update({yil})
+            raporla()
+
+tuval.bind("<Button-1>", rapor_tikla)
 
 # ---------- ÖDEMELER (Murat -> Nezar) ----------
 ust = ttk.Frame(s_odeme)
@@ -749,8 +910,9 @@ def bolum(baslik):
     k.pack(fill="x", pady=8)
     return k
 
+logo_hakkinda = logo_buyuk.subsample(2)
 k = bolum("Program Hakkında")
-tk.Label(k, image=logo_buyuk, bg="white").pack(anchor="w", pady=(0, 8))
+tk.Label(k, image=logo_hakkinda, bg="white").pack(anchor="w", pady=(0, 8))
 ttk.Label(k, text="Müşteri Kayıt ve Kazanç Takibi: müşteri kayıtları, raporlar ve ödemeler.").pack(anchor="w")
 ttk.Label(k, text=f"Sürüm: {SURUM or 'yerel'}", font=("Segoe UI", 14, "bold")).pack(anchor="w", pady=6)
 ttk.Button(k, text="Güncelle", style="Ana.TButton", command=guncelle).pack(anchor="w")
@@ -761,6 +923,13 @@ sifre_kutusu = ttk.Entry(k, show="*", width=30)
 sifre_kutusu.pack(anchor="w")
 ttk.Button(k, text="Şifreyi Kaydet", command=sifre_kaydet).pack(anchor="w", pady=6)
 ttk.Button(k, text="Şimdi Yedekle ve Gönder", command=lambda: yedekle(True)).pack(anchor="w")
+def yedek_whatsapp():
+    try:
+        whatsapp_paylas(yedek_al())
+    except Exception as hata:
+        messagebox.showerror("Yedeklenemedi", str(hata))
+
+ttk.Button(k, text="Yedeği WhatsApp ile Gönder", command=yedek_whatsapp).pack(anchor="w", pady=(6, 0))
 yedek_durum = ttk.Label(k, wraplength=800)
 yedek_durum.pack(anchor="w", pady=6)
 
@@ -770,5 +939,120 @@ except OSError:
     pass
 mesaj_izle()
 yedekle()
+
+# ---------- MODEL ÖNERİSİ ----------
+def modelleri(marka, liste):
+    return [f"{marka} {m.strip()}" for m in liste.split(",")]
+
+HAZIR_MODELLER = (
+    modelleri("iPhone", "6, 6 Plus, 6s, 6s Plus, 7, 7 Plus, 8, 8 Plus, X, XR, XS, XS Max, SE 2020, SE 2022")
+    + [f"iPhone {n}{e}" for n in (11,) for e in ("", " Pro", " Pro Max")]
+    + [f"iPhone {n}{e}" for n in (12, 13) for e in (" mini", "", " Pro", " Pro Max")]
+    + [f"iPhone {n}{e}" for n in (14, 15, 16) for e in ("", " Plus", " Pro", " Pro Max")]
+    + modelleri("iPhone", "16e, 17, 17e, 17 Pro, 17 Pro Max, Air, 18 Pro, 18 Pro Max, Duo, 18, 18e, Air 2")
+    + [f"Samsung Galaxy S{n}{e}" for n in range(20, 27) for e in ("", "+", " Ultra")]
+    + modelleri("Samsung Galaxy", "S20 FE, S21 FE, S23 FE, S24 FE, Note 8, Note 9, Note 10, Note 10+, Note 20, "
+                "Note 20 Ultra, A10, A11, A12, A13, A14, A15, A16, A20, A21s, A22, A23, A24, A25, A26, A30, A31, "
+                "A32, A33, A34, A35, A36, A50, A51, A52, A53, A54, A55, A56, A70, A71, A72, A73, M12, M31, M51, "
+                "Z Flip3, Z Flip4, Z Flip5, Z Flip6, Z Fold3, Z Fold4, Z Fold5, Z Fold6")
+    + modelleri("Xiaomi Redmi", "9, 9A, 9C, 10, 10C, 12, 12C, 13, 13C, 14C, Note 8, Note 8 Pro, Note 9, "
+                "Note 9 Pro, Note 10, Note 10 Pro, Note 11, Note 11 Pro, Note 12, Note 12 Pro, Note 13, "
+                "Note 13 Pro, Note 14, Note 14 Pro")
+    + modelleri("Xiaomi", "11T, 12, 12T, 13, 13T, 14, 14T, 15, Poco X3, Poco X5, Poco X6, Poco F5, Poco F6")
+    + modelleri("Huawei", "P20 Lite, P30, P30 Lite, P30 Pro, P40 Lite, P Smart 2019, P Smart 2021, Mate 20 Pro")
+    + modelleri("Oppo", "A15, A16, A54, A57, A74, A78, Reno5 Lite, Reno6, Reno7, Reno8, Reno10")
+    + modelleri("Honor", "8X, 50, 70, 90, X7, X8, X9, Magic5 Lite, Magic6 Lite")
+)
+
+# Android modelleri: Google Play desteklenen cihaz listesi, haftada bir yenilenir
+MODEL_DOSYASI = os.path.join(AYAR_KLASORU, "modeller.txt")
+MARKALAR = {"samsung", "xiaomi", "redmi", "poco", "huawei", "honor", "oppo", "vivo", "iqoo", "realme", "oneplus",
+            "google", "motorola", "nokia", "tecno", "infinix", "general mobile", "vestel", "casper", "reeder",
+            "tcl", "sony", "lge", "asus", "zte", "alcatel", "lenovo", "nothing", "omix", "hiking"}
+internet_modelleri = []
+
+def internet_modelleri_yukle():
+    try:
+        if not os.path.exists(MODEL_DOSYASI) or time.time() - os.path.getmtime(MODEL_DOSYASI) > 7 * 86400:
+            with urllib.request.urlopen("https://storage.googleapis.com/play_public/supported_devices.csv",
+                                        timeout=60) as cevap:
+                metin = cevap.read().decode("utf-16")
+            adlar = {}
+            for r in csv.reader(io.StringIO(metin)):
+                if len(r) > 1 and r[0].strip().lower() in MARKALAR and r[1].strip():
+                    marka, ad = r[0].strip(), r[1].strip()
+                    if not ad.casefold().startswith(marka.casefold()):
+                        ad = f"{marka} {ad}"
+                    adlar.setdefault(ad.casefold(), ad)
+            if adlar:
+                yaz_dosya(MODEL_DOSYASI, "\n".join(sorted(adlar.values())))
+    except Exception:
+        pass  # internet yoksa eldeki liste kullanılır
+    internet_modelleri.extend(oku(MODEL_DOSYASI).splitlines())
+
+threading.Thread(target=internet_modelleri_yukle, daemon=True).start()
+model_kutusu = giris["model"]
+oneri = tk.Listbox(pencere, height=8, font=("Segoe UI", 12), relief="solid", bd=1, exportselection=False,
+                   selectbackground=MAVI, selectforeground="white")
+
+def oneri_kapat(*_):
+    oneri.place_forget()
+
+def oneri_goster(e):
+    if e.keysym in ("Up", "Down", "Return", "KP_Enter", "Escape", "Tab", "Shift_L", "Shift_R"):
+        return
+    parcalar = model_kutusu.get().casefold().split()
+    if not parcalar:
+        return oneri_kapat()
+    eski = [r[0] for r in db.execute("SELECT TRIM(model) FROM kayit WHERE TRIM(model)<>'' "
+                                     "GROUP BY TRIM(model) ORDER BY COUNT(*) DESC")]
+    bulunan = {}
+    for m in eski + HAZIR_MODELLER + internet_modelleri:
+        duz = m.casefold().replace(" ", "")
+        if all(p in duz for p in parcalar):
+            bulunan.setdefault(duz, m)
+    if not bulunan:
+        return oneri_kapat()
+    oneri.delete(0, "end")
+    for m in list(bulunan.values())[:30]:
+        oneri.insert("end", m)
+    oneri.config(height=min(oneri.size(), 8))
+    oneri.place(x=model_kutusu.winfo_rootx() - pencere.winfo_rootx(),
+                y=model_kutusu.winfo_rooty() - pencere.winfo_rooty() + model_kutusu.winfo_height(),
+                width=max(model_kutusu.winfo_width(), 280))
+    oneri.lift()
+
+def oneri_sec(*_):
+    if oneri.curselection():
+        model_kutusu.delete(0, "end")
+        model_kutusu.insert(0, oneri.get(oneri.curselection()[0]))
+        oneri_kapat()
+        model_kutusu.focus_set()
+
+def oneri_gez(adim):
+    if oneri.winfo_ismapped():
+        n = oneri.curselection()[0] + adim if oneri.curselection() else 0
+        n = max(0, min(n, oneri.size() - 1))
+        oneri.selection_clear(0, "end")
+        oneri.selection_set(n)
+        oneri.see(n)
+    return "break"
+
+def model_enter(e):
+    if oneri.winfo_ismapped() and oneri.curselection():
+        oneri_sec()
+        return "break"
+    oneri_kapat()
+    return enter_kaydet(e)
+
+model_kutusu.bind("<KeyRelease>", oneri_goster)
+model_kutusu.bind("<Down>", lambda e: oneri_gez(1))
+model_kutusu.bind("<Up>", lambda e: oneri_gez(-1))
+model_kutusu.bind("<Return>", model_enter)
+model_kutusu.bind("<KP_Enter>", model_enter)
+model_kutusu.bind("<Escape>", oneri_kapat)
+model_kutusu.bind("<FocusOut>", lambda e: pencere.after(200, lambda: pencere.focus_get() is not oneri and oneri_kapat()))
+oneri.bind("<ButtonRelease-1>", oneri_sec)
+defter.bind("<<NotebookTabChanged>>", oneri_kapat, add="+")
 
 pencere.mainloop()
