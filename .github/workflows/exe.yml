@@ -1,4 +1,3 @@
-
 name: exe-olustur
 on:
   push:
@@ -11,6 +10,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -24,4 +25,18 @@ jobs:
       - run: gh release create "v${{ github.run_number }}" dist/MusteriKayit.exe --title "Surum ${{ github.run_number }}" --notes "Guncelleme" --latest
         env:
           GH_TOKEN: ${{ github.token }}
- 
+      - name: Eski surumu arsivle
+        shell: bash
+        run: |
+          onceki=$(git log --format=%H -- musteri_kayit.py | sed -n 2p)
+          [ -z "$onceki" ] && exit 0
+          mkdir -p eski
+          hedef="eski/musteri_kayit_$(git log -1 --date=format:%Y-%m-%d_%H%M --format=%cd $onceki).py"
+          [ -f "$hedef" ] && exit 0
+          git show "$onceki:musteri_kayit.py" > "$hedef"
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add "$hedef"
+          git commit -m "Eski surum arsivlendi"
+          git pull --rebase
+          git push
