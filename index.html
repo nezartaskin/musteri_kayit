@@ -1,0 +1,173 @@
+<!doctype html><html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Doctor Mobile Kayıt</title>
+<link rel="manifest" href="manifest.json"><link rel="icon" href="ikon.png"><meta name="theme-color" content="#14213d">
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px system-ui,sans-serif;background:#eef1f6;color:#14213d}
+header{background:#14213d;color:#fff;padding:10px 16px;border-bottom:4px solid #f07800;font-weight:700}
+nav{display:flex;position:sticky;top:0;background:#fff}nav button{flex:1;background:none;color:#14213d;border-radius:0}
+nav button.on{border-bottom:3px solid #f07800;color:#b85c00}
+main{max-width:1000px;margin:auto;padding:12px}section{display:none}section.on{display:block}
+.k{background:#fff;border-radius:10px;padding:12px;margin-bottom:12px}h3{margin:0 0 8px}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+label{font-size:13px;font-weight:600}input{width:100%;font-size:16px;padding:9px;border:2px solid #cbd5e1;border-radius:6px}
+button{font:600 15px system-ui;padding:11px 14px;border:0;border-radius:6px;background:#14213d;color:#fff;cursor:pointer}
+.ana{background:#15803d}.sil{background:#b91c1c}.t{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}
+td,th{border:1px solid #cbd5e1;padding:6px;white-space:nowrap;text-align:left}th{background:#14213d;color:#fff}
+.n{color:#1d4ed8;font-weight:700}.m{color:#047857;font-weight:700}
+.karo{color:#fff;border-radius:10px;padding:12px;font-size:20px;font-weight:700}.karo small{display:block;font-size:13px}
+#pasta{width:200px;height:200px;border-radius:50%;margin:12px auto}
+</style></head><body>
+<header>Doctor Mobile Kayıt</header>
+<div id="giris" style="max-width:340px;margin:30px auto" class="k">
+<label>E-posta<input id="eposta" type="email"></label><label>Şifre<input id="sifre" type="password"></label>
+<p><button class="ana" id="girbtn">Giriş yap</button></p></div>
+<div id="uyg" hidden>
+<nav><button data-s="yeni" class="on">Yeni kayıt</button><button data-s="liste">Kayıtlar</button><button data-s="rapor">Raporlar</button><button data-s="odeme">Ödemeler</button></nav>
+<main>
+<section id="yeni" class="on"><form id="form">
+<div class="k"><h3>Müşteri bilgileri</h3><div class="g">
+<label>Tarih<input name="tarih" type="date" required></label><label>Müşteri adı<input name="ad" required></label>
+<label>Telefon<input name="tel" inputmode="numeric"></label></div></div>
+<div class="k"><h3>Cihaz bilgileri</h3><div class="g">
+<label>Cihaz modeli<input name="model" list="modeller"></label><label>Cihaz arızası<input name="ariza"></label><label>Malzeme<input name="malzeme"></label></div></div>
+<div class="k"><h3>Ücret bilgileri</h3><div class="g">
+<label>Dolar fiyatı<input name="usd" inputmode="decimal"></label><label>Dolar kuru<input name="kur" inputmode="decimal"></label>
+<label>Müşteri fiyatı<input name="fiyat" inputmode="decimal" required></label><label>Nezar yüzdesi<input name="yuzde" inputmode="decimal" value="50"></label></div></div>
+<button class="ana">Müşteri kaydet</button> <button type="button" id="kopya" hidden>Ekstra kopya oluştur</button> <button type="button" id="temizle">Temizle</button>
+</form><datalist id="modeller"></datalist></section>
+<section id="liste"><input id="ara" placeholder="Ad, telefon veya model ara"><div class="k t" id="kayitlar"></div></section>
+<section id="rapor"><div class="k"><label>Yıl<input id="yil" type="number"></label></div><div id="raporic"></div></section>
+<section id="odeme"><div class="g" id="kutular"></div>
+<form id="oform" class="k g"><input name="tarih" type="date" required><input name="tutar" inputmode="decimal" placeholder="Tutar (TL)" required><input name="aciklama" placeholder="Açıklama"><button class="ana">Ödeme ekle</button></form>
+<div id="odemeler"></div>
+<details class="k"><summary>Eski verileri aktar (bir kez)</summary><p>Bilgisayardaki güncel musteri.db dosyasını seçin.</p><input type="file" id="db" accept=".db"></details></section>
+</main></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
+<script>
+// BU İKİ SATIRI Supabase'den aldığınız bilgilerle doldurun
+const URL_ = "https://vaakufxfaxpjjfvikdpy.supabase.co";
+const KEY_ = "sb_publishable_iv1xhxQYk4pTK_M3Gg1ZsQ_iHpS9HRH";
+
+const $ = s => document.querySelector(s), F = $("#form");
+if (!URL_.startsWith("http")) alert("Kurulum eksik: index.html içine Supabase bilgilerini yazın.");
+const sb = supabase.createClient(URL_, KEY_);
+let K = [], O = [], duzen = null;
+const bugun = () => new Date().toLocaleDateString("sv-SE");
+const tl = x => Number(x).toLocaleString("tr-TR", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " TL";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+const sayi = s => { s = String(s).replace(/\s/g, ""); if (s.includes(",")) s = s.replace(/\./g, "").replace(",", "."); return Number(s || 0); };
+const yuv = x => Math.round(x * 100) / 100;
+const hata = r => { if (r.error) { alert("Hata: " + r.error.message); throw r.error; } return r.data; };
+const tablo = (bas, sat) => `<table><tr>${bas.map(b => `<th>${b}</th>`).join("")}</tr>${sat.join("")}</table>`;
+
+async function hepsi(ad) {
+  let tum = [];
+  for (let i = 0; ; i += 1000) {
+    const d = hata(await sb.from(ad).select("*").order("tarih", {ascending: false}).order("id", {ascending: false}).range(i, i + 999));
+    tum = tum.concat(d);
+    if (d.length < 1000) return tum;
+  }
+}
+async function yukle() {
+  [K, O] = await Promise.all([hepsi("kayit"), hepsi("odeme")]);
+  $("#modeller").innerHTML = [...new Set(K.map(k => k.model).filter(Boolean))].map(m => `<option value="${esc(m)}">`).join("");
+  listele(); raporla(); odemeler();
+}
+async function temizle() {
+  const y = F.yuzde.value; F.reset(); duzen = null; $("#kopya").hidden = true;
+  F.tarih.value = bugun(); F.yuzde.value = y || 50; F.tel.value = "+90 5";
+  const a = hata(await sb.from("ayar").select("deger").eq("anahtar", "kur"));
+  F.kur.value = a[0]?.deger ?? "";
+}
+F.tel.oninput = () => {
+  let d = F.tel.value.startsWith("+90 5") ? F.tel.value.slice(5).replace(/\D/g, "") : F.tel.value.replace(/\D/g, "").replace(/^(90|0)?5/, "");
+  d = d.slice(0, 9);
+  F.tel.value = ["+90 5" + d.slice(0, 2), d.slice(2, 5), d.slice(5, 7), d.slice(7)].filter(Boolean).join(" ");
+};
+F.kur.onchange = async () => { if (!duzen && sayi(F.kur.value) > 0) hata(await sb.from("ayar").upsert({anahtar: "kur", deger: F.kur.value})); };
+async function kaydet(id) {
+  if (!F.reportValidity()) return;
+  const v = Object.fromEntries(new FormData(F));
+  for (const a of ["usd", "kur", "fiyat", "yuzde"]) v[a] = sayi(v[a]);
+  if (![v.usd, v.kur, v.fiyat, v.yuzde].every(Number.isFinite) || v.yuzde < 0 || v.yuzde > 100 || (v.usd && !v.kur)) return alert("Sayıları ve dolar kurunu kontrol edin.");
+  if (v.tel === "+90 5") v.tel = "";
+  else if (v.tel.startsWith("+90 5") && v.tel.length !== 17) return alert("Telefon numarası eksik.");
+  v.maliyet = yuv(v.usd * v.kur); v.kar = yuv(v.fiyat - v.maliyet);
+  v.nezar = yuv(v.kar * v.yuzde / 100); v.murat = yuv(v.kar - v.nezar);
+  const dugme = [...F.querySelectorAll("button")]; dugme.forEach(b => b.disabled = true);
+  try {
+    hata(id ? await sb.from("kayit").update(v).eq("id", id) : await sb.from("kayit").insert(v));
+    await temizle(); await yukle(); alert("Kayıt yapıldı.");
+  } finally { dugme.forEach(b => b.disabled = false); }
+}
+F.onsubmit = e => { e.preventDefault(); kaydet(duzen); };
+$("#kopya").onclick = () => kaydet(null);
+$("#temizle").onclick = temizle;
+
+function listele() {
+  const q = $("#ara").value.toLocaleLowerCase("tr");
+  const s = K.filter(k => `${k.ad} ${k.tel} ${k.model}`.toLocaleLowerCase("tr").includes(q)).slice(0, 200);
+  $("#kayitlar").innerHTML = tablo(["", "Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Malzeme", "Fiyat", "Maliyet", "Nezar", "Murat"],
+    s.map(k => `<tr><td><button onclick="duzenle(${+k.id})">Düzenle</button> <button class="sil" onclick="sil('kayit',${+k.id})">Sil</button></td>` +
+      [k.tarih, k.ad, k.tel, k.model, k.ariza, k.malzeme].map(x => `<td>${esc(x)}</td>`).join("") +
+      `<td>${tl(k.fiyat)}</td><td>${tl(k.maliyet)}</td><td class="n">${tl(k.nezar)}</td><td class="m">${tl(k.murat)}</td></tr>`)) +
+    "<p>En fazla 200 kayıt gösterilir; eskileri aramayla bulun.</p>";
+}
+$("#ara").oninput = listele;
+function duzenle(id) {
+  const k = K.find(x => x.id === id); duzen = id;
+  for (const e of F.elements) if (e.name) e.value = ["usd", "kur", "fiyat", "yuzde"].includes(e.name) ? String(k[e.name]).replace(".", ",") : k[e.name] ?? "";
+  $("#kopya").hidden = false; ac("yeni");
+}
+async function sil(t, id) { if (confirm("Silinsin mi?")) { hata(await sb.from(t).delete().eq("id", id)); if (duzen === id) await temizle(); await yukle(); } }
+
+function raporla() {
+  const y = $("#yil").value, AY = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
+  const top = l => ["fiyat", "maliyet", "nezar", "murat"].map(a => l.reduce((t, k) => t + Number(k[a]), 0));
+  const yk = K.filter(k => k.tarih.startsWith(y)), [f, m, n, mu] = top(yk);
+  const toplam = Math.max(m, 0) + Math.max(n, 0) + Math.max(mu, 0) || 1, a = Math.max(m, 0) / toplam * 100, b = a + Math.max(n, 0) / toplam * 100;
+  const karo = (ad, v, r) => `<div class="karo" style="background:${r}"><small>${ad}</small>${tl(v)}</div>`;
+  const satir = (ad, l) => { const [f, m, n, mu] = top(l); return `<tr><td>${ad}</td><td>${l.length}</td><td>${tl(f)}</td><td>${tl(m)}</td><td class="n">${tl(n)}</td><td class="m">${tl(mu)}</td></tr>`; };
+  $("#raporic").innerHTML = `<div class="g">${karo("Toplam", f, "#14213d")}${karo("Maliyet", m, "#b45309")}${karo("Nezar", n, "#1d4ed8")}${karo("Murat", mu, "#047857")}</div>
+    <div class="k"><div id="pasta" style="background:conic-gradient(#b45309 0 ${a}%,#1d4ed8 0 ${b}%,#047857 0)"></div></div>
+    <div class="k t">${tablo(["Ay", "İş", "Toplam", "Maliyet", "Nezar", "Murat"], [...AY.map((ad, i) => satir(ad, yk.filter(k => +k.tarih.slice(5, 7) === i + 1))), satir("<b>Toplam</b>", yk)])}</div>`;
+}
+$("#yil").value = new Date().getFullYear(); $("#yil").oninput = raporla;
+
+function odemeler() {
+  const pay = K.reduce((t, k) => t + Number(k.nezar), 0), od = O.reduce((t, o) => t + Number(o.tutar), 0);
+  $("#kutular").innerHTML = [["Nezar'ın payı", pay, "#1d4ed8"], ["Murat'ın ödediği", od, "#047857"], ["Kalan ödeme", pay - od, "#b91c1c"]]
+    .map(([a, v, r]) => `<div class="karo" style="background:${r}"><small>${a}</small>${tl(v)}</div>`).join("");
+  const ay = {}; O.forEach(o => (ay[o.tarih.slice(0, 7)] ??= []).push(o));
+  $("#odemeler").innerHTML = Object.entries(ay).map(([a, l]) => `<details class="k t"><summary><b>${a.slice(5)}.${a.slice(0, 4)}: ${tl(l.reduce((t, o) => t + Number(o.tutar), 0))}</b></summary>` +
+    tablo(["Tarih", "Tutar", "Açıklama", ""], l.map(o => `<tr><td>${o.tarih}</td><td>${tl(o.tutar)}</td><td>${esc(o.aciklama)}</td><td><button class="sil" onclick="sil('odeme',${+o.id})">Sil</button></td></tr>`)) + "</details>").join("");
+}
+$("#oform").onsubmit = async e => {
+  e.preventDefault(); const f = e.target, tutar = sayi(f.tutar.value);
+  if (!(tutar > 0)) return alert("Tutarı kontrol edin.");
+  const d = f.querySelector("button"); d.disabled = true;
+  try { hata(await sb.from("odeme").insert({tarih: f.tarih.value, tutar, aciklama: f.aciklama.value})); f.reset(); f.tarih.value = bugun(); await yukle(); }
+  finally { d.disabled = false; }
+};
+$("#db").onchange = async e => {
+  const girdi = e.target; if (!girdi.files[0]) return;
+  await yukle();
+  if (K.length || O.length) return alert("Çevrimiçi veritabanı boş değil; çift kayıt olmaması için aktarım yapılmadı.");
+  girdi.disabled = true;
+  const SQL = await initSqlJs({locateFile: f => "https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/" + f});
+  const db = new SQL.Database(new Uint8Array(await girdi.files[0].arrayBuffer()));
+  for (const [t, alan] of [["kayit", "tarih,ad,tel,model,ariza,malzeme,usd,kur,fiyat,yuzde,maliyet,kar,nezar,murat"], ["odeme", "tarih,tutar,aciklama"]]) {
+    const r = db.exec(`SELECT ${alan} FROM ${t} ORDER BY id`)[0]; if (!r) continue;
+    const l = r.values.map(v => Object.fromEntries(r.columns.map((c, i) => [c, v[i]])));
+    for (let i = 0; i < l.length; i += 500) hata(await sb.from(t).insert(l.slice(i, i + 500)));
+  }
+  await yukle(); alert(`Aktarıldı: ${K.length} kayıt, ${O.length} ödeme.`);
+};
+function ac(s) { document.querySelectorAll("section,nav button").forEach(e => e.classList.toggle("on", e.id === s || e.dataset.s === s)); }
+document.querySelectorAll("nav button").forEach(b => b.onclick = async () => { ac(b.dataset.s); if (b.dataset.s !== "yeni") await yukle(); });
+async function basla() { $("#giris").hidden = true; $("#uyg").hidden = false; $("#oform").tarih.value = bugun(); await temizle(); await yukle(); }
+$("#girbtn").onclick = async () => { hata(await sb.auth.signInWithPassword({email: $("#eposta").value.trim(), password: $("#sifre").value})); basla(); };
+$("#sifre").onkeydown = e => { if (e.key === "Enter") $("#girbtn").click(); };
+sb.auth.getSession().then(r => { if (r.data.session) basla(); });
+</script></body></html>
