@@ -9,13 +9,14 @@ nav button.on{border-bottom:3px solid #f07800;color:#b85c00}
 main{max-width:1000px;margin:auto;padding:12px}section{display:none}section.on{display:block}
 .k{background:#fff;border-radius:10px;padding:12px;margin-bottom:12px}h3{margin:0 0 8px}
 .g{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
-label{font-size:13px;font-weight:600}input{width:100%;font-size:16px;padding:9px;border:2px solid #cbd5e1;border-radius:6px}
+label{font-size:13px;font-weight:600}input,select{width:100%;font-size:16px;padding:9px;border:2px solid #cbd5e1;border-radius:6px}
 button{font:600 15px system-ui;padding:11px 14px;border:0;border-radius:6px;background:#14213d;color:#fff;cursor:pointer}
 .ana{background:#15803d}.sil{background:#b91c1c}.t{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}
 td,th{border:1px solid #cbd5e1;padding:6px;white-space:nowrap;text-align:left}th{background:#14213d;color:#fff}
 .n{color:#1d4ed8;font-weight:700}.m{color:#047857;font-weight:700}
 .karo{color:#fff;border-radius:10px;padding:12px;font-size:20px;font-weight:700}.karo small{display:block;font-size:13px}
 #pasta{width:200px;height:200px;border-radius:50%;margin:12px auto}
+.cek{width:1060px}.cek .t{overflow:visible}
 </style></head><body>
 <header>Doctor Mobile Kayıt</header>
 <div id="giris" style="max-width:340px;margin:30px auto" class="k">
@@ -36,14 +37,20 @@ td,th{border:1px solid #cbd5e1;padding:6px;white-space:nowrap;text-align:left}th
 <button class="ana">Müşteri kaydet</button> <button type="button" id="kopya" hidden>Ekstra kopya oluştur</button> <button type="button" id="temizle">Temizle</button>
 </form><datalist id="modeller"></datalist></section>
 <section id="liste"><input id="ara" placeholder="Ad, telefon veya model ara"><div class="k t" id="kayitlar"></div></section>
-<section id="rapor"><div class="k"><label>Yıl<input id="yil" type="number"></label></div><div id="raporic"></div></section>
+<section id="rapor"><div class="k"><div class="g"><label>Rapor türü<select id="tur"><option value="hafta">Haftalık</option><option value="ay" selected>Aylık</option><option value="yil">Yıllık</option><option value="2">2 Yıllık karşılaştırma</option></select></label></div>
+<div class="g" id="aralik"><label>Başlangıç<input type="date" id="bas"></label><label>Bitiş<input type="date" id="bit"></label></div>
+<div class="g" id="kiyas" hidden><label>1. yıl<input type="number" id="y1"></label><label>2. yıl<input type="number" id="y2"></label><label>Karşılaştır<select id="ktur"><option value="ay">Aylık</option><option value="hafta">Haftalık</option><option value="yil">Yıllık</option></select></label></div>
+<p><button onclick="cek('#raporic','pdf')">PDF paylaş</button> <button onclick="cek('#raporic','png')">Ekran görüntüsü paylaş</button></p><button onclick="yedek()">Veritabanını yedekle</button></div><div id="raporic"></div></section>
 <section id="odeme"><div class="g" id="kutular"></div>
 <form id="oform" class="k g"><input name="tarih" type="date" required><input name="tutar" inputmode="decimal" placeholder="Tutar (TL)" required><input name="aciklama" placeholder="Açıklama"><button class="ana">Ödeme ekle</button></form>
-<div id="odemeler"></div>
+<p><button onclick="cek('#odemeler','pdf')">PDF paylaş</button> <button onclick="cek('#odemeler','png')">Ekran görüntüsü paylaş</button></p><div id="odemeler"></div>
 <details class="k"><summary>Eski verileri aktar (bir kez)</summary><p>Bilgisayardaki güncel musteri.db dosyasını seçin.</p><input type="file" id="db" accept=".db"></details></section>
-</main></div>
+</main>
+<div id="paylas" class="k" hidden style="position:fixed;bottom:8px;left:8px;right:8px;border:3px solid #f07800;z-index:9"><b id="dosyaadi"></b> hazır<p><button class="ana" id="wp">WhatsApp ile paylaş</button> <button id="indir">İndir</button> <button class="sil" id="kapat">Kapat</button></p></div></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
 // BU İKİ SATIRI Supabase'den aldığınız bilgilerle doldurun
 const URL_ = "https://vaakufxfaxpjjfvikdpy.supabase.co";
@@ -122,18 +129,110 @@ function duzenle(id) {
 }
 async function sil(t, id) { if (confirm("Silinsin mi?")) { hata(await sb.from(t).delete().eq("id", id)); if (duzen === id) await temizle(); await yukle(); } }
 
-function raporla() {
-  const y = $("#yil").value, AY = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
-  const top = l => ["fiyat", "maliyet", "nezar", "murat"].map(a => l.reduce((t, k) => t + Number(k[a]), 0));
-  const yk = K.filter(k => k.tarih.startsWith(y)), [f, m, n, mu] = top(yk);
-  const toplam = Math.max(m, 0) + Math.max(n, 0) + Math.max(mu, 0) || 1, a = Math.max(m, 0) / toplam * 100, b = a + Math.max(n, 0) / toplam * 100;
-  const karo = (ad, v, r) => `<div class="karo" style="background:${r}"><small>${ad}</small>${tl(v)}</div>`;
-  const satir = (ad, l) => { const [f, m, n, mu] = top(l); return `<tr><td>${ad}</td><td>${l.length}</td><td>${tl(f)}</td><td>${tl(m)}</td><td class="n">${tl(n)}</td><td class="m">${tl(mu)}</td></tr>`; };
-  $("#raporic").innerHTML = `<div class="g">${karo("Toplam", f, "#14213d")}${karo("Maliyet", m, "#b45309")}${karo("Nezar", n, "#1d4ed8")}${karo("Murat", mu, "#047857")}</div>
-    <div class="k"><div id="pasta" style="background:conic-gradient(#b45309 0 ${a}%,#1d4ed8 0 ${b}%,#047857 0)"></div></div>
-    <div class="k t">${tablo(["Ay", "İş", "Toplam", "Maliyet", "Nezar", "Murat"], [...AY.map((ad, i) => satir(ad, yk.filter(k => +k.tarih.slice(5, 7) === i + 1))), satir("<b>Toplam</b>", yk)])}</div>`;
+const AY = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
+const topla = l => ["fiyat", "maliyet", "nezar", "murat"].map(a => l.reduce((t, k) => t + Number(k[a]), 0));
+const gun = s => new Date(s + "T12:00:00");
+const kisa = d => d.toLocaleDateString("tr-TR", {day: "2-digit", month: "2-digit"});
+function hafta(s) {
+  const d = gun(s); d.setDate(d.getDate() - (d.getDay() + 6) % 7);
+  const son = new Date(d); son.setDate(d.getDate() + 6);
+  const per = new Date(d); per.setDate(d.getDate() + 3);
+  const no = Math.floor((per - new Date(per.getFullYear(), 0, 1, 12)) / 6048e5) + 1;
+  return {yil: per.getFullYear(), no, ad: `${AY[gun(s).getMonth()]} (${kisa(d)} - ${kisa(son)})`};
 }
-$("#yil").value = new Date().getFullYear(); $("#yil").oninput = raporla;
+const grupla = (l, f) => l.reduce((g, k) => ((g[f(k)] ??= []).push(k), g), {});
+const hucre = (l) => { const [f, m, n, mu] = topla(l); return `<td>${l.length}</td><td>${tl(f)}</td><td>${tl(m)}</td><td class="n">${tl(n)}</td><td class="m">${tl(mu)}</td>`; };
+const BAS = ["Dönem", "İş", "Toplam", "Maliyet", "Nezar", "Murat"];
+
+function ozet(l, baslik) {
+  const [f, m, n, mu] = topla(l);
+  const karo = (ad, v, r) => `<div class="karo" style="background:${r}"><small>${ad}</small>${tl(v)}</div>`;
+  return `<h3>${baslik}</h3><div class="g">${karo("Toplam", f, "#14213d")}${karo("Maliyet", m, "#b45309")}${karo("Nezar", n, "#1d4ed8")}${karo("Murat", mu, "#047857")}</div>
+    <div class="k" style="text-align:center"><canvas width="220" height="220" data-p="${[m, n, mu]}"></canvas></div>`;
+}
+function raporla() {
+  const tur = $("#tur").value, kiyas = tur === "2";
+  $("#kiyas").hidden = !kiyas; $("#aralik").hidden = kiyas;
+  let h;
+  if (!kiyas) {
+    const l = K.filter(k => k.tarih >= $("#bas").value && k.tarih <= $("#bit").value);
+    h = ozet(l, `Kazanç raporu: ${$("#bas").value} / ${$("#bit").value}`);
+    const yillar = grupla(l, k => k.tarih.slice(0, 4));
+    h += Object.keys(yillar).sort().reverse().map(y => {
+      if (tur === "yil") return `<div class="k t">${tablo(BAS, [`<tr><td>${y}</td>${hucre(yillar[y])}</tr>`])}</div>`;
+      const g = grupla(yillar[y], k => tur === "ay" ? AY[+k.tarih.slice(5, 7) - 1] : hafta(k.tarih).ad);
+      return `<details class="k"><summary><b>${y} Dönemi: ${tl(topla(yillar[y])[0])}</b></summary><div class="t">${tablo(BAS, Object.entries(g).map(([ad, s]) => `<tr><td>${ad}</td>${hucre(s)}</tr>`))}</div></details>`;
+    }).join("");
+  } else {
+    const ys = [+$("#y1").value, +$("#y2").value], t = $("#ktur").value;
+    const yilOf = k => t === "hafta" ? hafta(k.tarih).yil : +k.tarih.slice(0, 4);
+    const anahtar = k => t === "ay" ? +k.tarih.slice(5, 7) : t === "hafta" ? hafta(k.tarih).no : 1;
+    const l = ys.map(y => K.filter(k => yilOf(k) === y)), g = l.map(x => grupla(x, anahtar));
+    const no = t === "ay" ? AY.map((_, i) => i + 1) : [...new Set(g.flatMap(Object.keys).map(Number))].sort((a, b) => a - b);
+    const satir = (ad, a, b) => { const p = topla(a), q = topla(b); return `<tr><td>${ad}</td><td>${tl(p[0])}</td><td>${tl(q[0])}</td><td>${tl(q[0] - p[0])}</td><td class="n">${tl(p[2])}</td><td class="n">${tl(q[2])}</td><td class="m">${tl(p[3])}</td><td class="m">${tl(q[3])}</td></tr>`; };
+    const [a, b] = ys;
+    h = `<div class="g">${l.map((x, i) => `<div>${ozet(x, ys[i] + " yılı")}</div>`).join("")}</div><div class="k t">` +
+      tablo(["Dönem", "Toplam " + a, "Toplam " + b, "Fark", "Nezar " + a, "Nezar " + b, "Murat " + a, "Murat " + b],
+        [...no.map(n => satir(t === "ay" ? AY[n - 1] : t === "hafta" ? n + ". hafta" : "Tüm yıl", g[0][n] || [], g[1][n] || [])), satir("<b>Toplam</b>", l[0], l[1])]) + "</div>";
+  }
+  $("#raporic").innerHTML = h;
+  document.querySelectorAll("#raporic canvas").forEach(c => {
+    const v = c.dataset.p.split(",").map(x => Math.max(+x, 0)), s = v[0] + v[1] + v[2], x = c.getContext("2d");
+    let a = -Math.PI / 2;
+    v.forEach((d, i) => { if (!d) return; const b = a + 2 * Math.PI * d / s; x.fillStyle = ["#b45309", "#1d4ed8", "#047857"][i];
+      x.beginPath(); x.moveTo(110, 110); x.arc(110, 110, 105, a, b); x.fill(); a = b; });
+  });
+}
+const yil_ = new Date().getFullYear();
+$("#bas").value = yil_ + "-01-01"; $("#bit").value = yil_ + "-12-31"; $("#y1").value = yil_ - 1; $("#y2").value = yil_;
+["tur", "bas", "bit", "y1", "y2", "ktur"].forEach(i => $("#" + i).onchange = raporla);
+
+// PDF, ekran görüntüsü, yedek ve paylaşım
+let hazir = null;
+function sun(blob, ad) {
+  hazir = new File([blob], ad, {type: blob.type});
+  $("#dosyaadi").textContent = ad; $("#paylas").hidden = false;
+}
+function indir() {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(hazir); a.download = hazir.name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+$("#indir").onclick = indir;
+$("#kapat").onclick = () => $("#paylas").hidden = true;
+$("#wp").onclick = async () => {
+  if (navigator.canShare?.({files: [hazir]})) {
+    try { await navigator.share({files: [hazir]}); return; } catch (e) { if (e.name === "AbortError") return; }
+  }
+  window.open("https://wa.me/", "_blank"); indir();
+  alert("Dosya indirildi. WhatsApp'ta kişiyi seçip ataç simgesinden bu dosyayı ekleyin.");
+};
+async function cek(id, tur) {
+  const el = $(id); el.classList.add("cek");
+  try {
+    const c = await html2canvas(el, {scale: 1.5, backgroundColor: "#eef1f6", windowWidth: 1100});
+    const ad = `${id.slice(1)}_${bugun()}.${tur}`;
+    if (tur === "png") c.toBlob(b => sun(b, ad), "image/png");
+    else {
+      const pdf = new jspdf.jsPDF({unit: "px", format: [c.width, c.height], orientation: c.width > c.height ? "l" : "p"});
+      pdf.addImage(c.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, c.width, c.height);
+      sun(pdf.output("blob"), ad);
+    }
+  } catch (e) { alert("Oluşturulamadı: " + e.message); }
+  finally { el.classList.remove("cek"); }
+}
+let sqlHazir;
+const sqlYukle = () => sqlHazir ??= initSqlJs({locateFile: f => "https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/" + f});
+async function yedek() {
+  await yukle();
+  const db = new (await sqlYukle()).Database();
+  for (const [t, veri, alan] of [["kayit", K, "id,tarih,ad,tel,model,ariza,malzeme,usd,kur,fiyat,yuzde,maliyet,kar,nezar,murat"], ["odeme", O, "id,tarih,tutar,aciklama"]]) {
+    const a = alan.split(",");
+    db.run(`CREATE TABLE ${t}(id INTEGER PRIMARY KEY, ${a.slice(1).join(",")})`);
+    const st = db.prepare(`INSERT INTO ${t} VALUES(${a.map(() => "?")})`);
+    veri.forEach(r => st.run(a.map(x => r[x]))); st.free();
+  }
+  sun(new Blob([db.export()], {type: "application/octet-stream"}), `musteri_${bugun()}.db`);
+}
 
 function odemeler() {
   const pay = K.reduce((t, k) => t + Number(k.nezar), 0), od = O.reduce((t, o) => t + Number(o.tutar), 0);
