@@ -20,13 +20,15 @@ td,th{border:1px solid #cbd5e1;padding:6px;white-space:nowrap;text-align:left}th
 tbody tr:nth-child(even){background:#f1f5f9}.grup td{background:#dbeafe;font-weight:700}
 button{border-radius:999px}nav button{border-radius:0}.gizli,#fis{display:none}
 @media print{body>*{display:none!important}body>#fis{display:block!important;font-size:12px;color:#000;background:#fff;text-align:center}@page{margin:0}}
+.cg{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:start}.dikey label{display:block;margin-bottom:6px}
+@media(max-width:640px){.cg{grid-template-columns:1fr}}
 </style></head><body>
 <header>Doctor Mobile Kayıt</header>
 <div id="giris" style="max-width:340px;margin:30px auto" class="k">
 <label>E-posta<input id="eposta" type="email"></label><label>Şifre<input id="sifre" type="password"></label>
 <p><button class="ana" id="girbtn">Giriş yap</button></p></div>
 <div id="uyg" hidden>
-<nav><button data-s="yeni" class="on">Yeni kayıt</button><button data-s="liste">Kayıtlar</button><button data-s="rapor">Raporlar</button><button data-s="odeme">Ödemeler</button><button data-s="profil">Profilim</button></nav>
+<nav><button data-s="client" hidden>Müşteri kaydı</button><button data-s="yeni" class="on">Yeni kayıt</button><button data-s="liste">Kayıtlar</button><button data-s="rapor">Raporlar</button><button data-s="odeme">Ödemeler</button><button data-s="profil">Profilim</button></nav>
 <main>
 <section id="yeni" class="on"><form id="form">
 <div class="k"><h3>Müşteri bilgileri</h3><div class="g">
@@ -48,9 +50,9 @@ button{border-radius:999px}nav button{border-radius:0}.gizli,#fis{display:none}
 <form id="oform" class="k g"><input name="tarih" type="date" required><input name="tutar" inputmode="decimal" placeholder="Tutar (TL)" required><input name="aciklama" placeholder="Açıklama"><button class="ana">Ödeme ekle</button></form>
 <p><button onclick="cek('#odemeler','pdf')">PDF paylaş</button> <button onclick="cek('#odemeler','png')">Ekran görüntüsü paylaş</button></p><div id="odemeler"></div>
 <details class="k"><summary>Eski verileri aktar (bir kez)</summary><p>Bilgisayardaki güncel musteri.db dosyasını seçin.</p><input type="file" id="db" accept=".db"></details></section>
-<section id="client"><form id="cform"><div class="k"><h3>Yeni müşteri kaydı</h3><div class="g"><label>Tarih<input name="tarih" type="date" required></label><label>Müşteri adı<input name="ad" required></label><label>Telefon<input name="tel" inputmode="numeric"></label><label>Cihaz modeli<input name="model" list="modeller"></label><label>Cihaz arızası<input name="ariza"></label><label>Malzeme<input name="malzeme"></label></div></div><div class="k"><h3>Cihaz kilidi</h3><label>Cihaz şifresi<input name="sifre" autocomplete="off"></label><input name="desen" class="gizli"><svg viewBox="0 0 180 180" width="180" style="display:block;margin:8px auto;touch-action:none;background:#f1f5f9"></svg><button type="button" class="dsil">Deseni temizle</button></div><button class="ana">Kaydet, onaya gönder ve fiş yazdır</button> <button type="button" id="tekrar">Son fişi tekrar yazdır</button></form></section>
-<section id="profil"><div class="k"><h3>Şifremi değiştir</h3><label>Yeni şifre<input type="password" id="yeni1"></label><label>Yeni şifre (tekrar)<input type="password" id="yeni2"></label><p><button id="sdegis">Şifreyi değiştir</button></p></div></section>
-<div class="k">Fiş kağıdı <select id="kagit" style="width:auto"><option value="50">50 mm (Phomemo M110)</option><option value="58">58 mm</option><option value="80">80 mm</option></select> <button id="cikis">Çıkış yap</button></div></main>
+<section id="client"><form id="cform"><div class="cg"><div class="k"><h3>👤 Yeni müşteri kaydı</h3><div class="dikey"><label>Tarih<input name="tarih" type="date" required></label><label>Müşteri adı<input name="ad" required></label><label>Telefon<input name="tel" inputmode="numeric"></label><label>Cihaz modeli<input name="model" list="modeller"></label><label>Cihaz arızası<input name="ariza"></label><label>Malzeme<input name="malzeme"></label></div></div><div class="k"><h3>🔑 Ekran deseni</h3><label>Cihaz şifresi<input name="sifre" autocomplete="off"></label><input name="desen" class="gizli"><svg viewBox="0 0 180 180" width="180" style="display:block;margin:8px auto;touch-action:none;background:#f1f5f9"></svg><button type="button" class="dsil">Deseni temizle</button></div></div><button class="ana" style="width:100%;margin-bottom:8px">Kaydet, onaya gönder ve fiş yazdır</button> <button type="button" id="tekrar">Son fişi tekrar yazdır</button></form></section>
+<section id="profil"><h3 id="kimlik"></h3><div class="k" id="sifrekart"><h3>Şifremi değiştir</h3><label>Yeni şifre<input type="password" id="yeni1"></label><label>Yeni şifre (tekrar)<input type="password" id="yeni2"></label><p><button id="sdegis">Şifreyi değiştir</button></p></div><div class="k"><h3>🖨 Fiş yazıcısı</h3><label>Kağıt genişliği<select id="kagit"><option value="50">50 mm (Phomemo M110)</option><option value="58">58 mm</option><option value="80">80 mm</option></select></label><p><button type="button" id="deneme">Deneme fişi yazdır</button></p></div><p><button id="gecis" hidden>⇄ Administrator'a geç</button> <button id="cikis">⏻ Çıkış yap</button></p></section>
+</main>
 <div id="paylas" class="k" hidden style="position:fixed;bottom:8px;left:8px;right:8px;border:3px solid #f07800;z-index:9"><b id="dosyaadi"></b> hazır<p><button class="ana" id="wp">WhatsApp ile paylaş</button> <button id="indir">İndir</button> <button class="sil" id="kapat">Kapat</button></p></div></div>
 <div id="fis"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -385,20 +387,28 @@ async function onayla(id) {
 }
 async function reddet(id) { if (confirm("Bekleyen kayıt silinsin mi?")) { hata(await sb.from("bekleyen").delete().eq("id", id)); if (onaylanan === id) await temizle(); await bekleyenler(); } }
 $("#sdegis").onclick = async () => {
+  if (rol !== "admin") return;
   const a = $("#yeni1").value;
   if (a.length < 8 || a !== $("#yeni2").value) return alert("Şifre en az 8 karakter olmalı ve iki kutu aynı olmalı.");
   hata(await sb.auth.updateUser({password: a})); $("#yeni1").value = $("#yeni2").value = ""; alert("Şifre değiştirildi.");
 };
 $("#cikis").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+$("#gecis").onclick = () => $("#cikis").onclick();
+$("#deneme").onclick = () => { const onceki = sonFis; sonFis = {id: 0, tarih: bugun(), ad: "Deneme Müşterisi", model: "Deneme", sifre: "1235", desen: "1-2-3-5"}; yazdir(); sonFis = onceki; };
 desenKur(F); desenKur(C);
 
 function ac(s) { document.querySelectorAll("section,nav button").forEach(e => e.classList.toggle("on", e.id === s || e.dataset.s === s)); }
-document.querySelectorAll("nav button").forEach(b => b.onclick = async () => { ac(b.dataset.s); if (b.dataset.s !== "yeni") await yukle(); });
+document.querySelectorAll("nav button").forEach(b => b.onclick = async () => { ac(b.dataset.s); if (rol === "admin" && b.dataset.s !== "yeni") await yukle(); });
 async function basla() {
   rol = hata(await sb.rpc("rolum"));
   if (!rol) { await sb.auth.signOut(); return alert("Bu hesabın yetkisi yok."); }
   $("#giris").hidden = true; $("#uyg").hidden = false; cTemizle();
-  if (rol === "client") { $("nav").hidden = true; return ac("client"); }
+  $("#kimlik").textContent = "Giriş yapan: " + (rol === "client" ? "Client" : "Administrator");
+  if (rol === "client") {
+    document.querySelectorAll("nav button").forEach(b => b.hidden = !["client", "profil"].includes(b.dataset.s));
+    $("#sifrekart").remove(); $("#gecis").hidden = false;
+    return ac("client");
+  }
   $("#oform").tarih.value = bugun(); await temizle(); await yukle(); await bekleyenler();
   setInterval(bekleyenler, 30000);
 }
