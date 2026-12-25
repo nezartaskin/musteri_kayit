@@ -1,4 +1,4 @@
-import csv, io, json, os, queue, re, smtplib, sqlite3, ssl, subprocess, sys, threading, time, webbrowser, zipfile
+import csv, hashlib, hmac, io, json, os, queue, re, smtplib, sqlite3, ssl, subprocess, sys, threading, time, webbrowser, zipfile
 import urllib.request
 from email.message import EmailMessage
 try:
@@ -17,6 +17,15 @@ CREATE TABLE IF NOT EXISTS kayit(id INTEGER PRIMARY KEY, tarih TEXT, ad TEXT, te
  maliyet REAL, kar REAL, nezar REAL, murat REAL);
 CREATE TABLE IF NOT EXISTS odeme(id INTEGER PRIMARY KEY, tarih TEXT, tutar REAL, aciklama TEXT);
 """)
+
+db.execute("CREATE TABLE IF NOT EXISTS bekleyen(id INTEGER PRIMARY KEY, tarih TEXT, ad TEXT, tel TEXT, "
+           "model TEXT, ariza TEXT, malzeme TEXT)")
+for _tablo in ("kayit", "bekleyen"):  # eski veritabanlarına yeni sütunlar
+    _var = {r[1] for r in db.execute(f"PRAGMA table_info({_tablo})")}
+    for _sutun in ("sifre", "desen"):
+        if _sutun not in _var:
+            db.execute(f"ALTER TABLE {_tablo} ADD COLUMN {_sutun} TEXT")
+db.commit()
 
 def sayi(s, binlik=True):
     s = s.strip().replace(" ", "")
@@ -103,6 +112,7 @@ try:
     pencere.state("zoomed")
 except tk.TclError:
     pass
+pencere.withdraw()  # giriş yapılana kadar gizli
 ZEMIN, KOYU, MAVI = "#F8FAFC", "#0F172A", "#2563EB"
 RENKLER = {"Maliyet": "#F59E0B", "Nezar": "#2563EB", "Murat": "#10B981"}
 pencere.configure(bg=ZEMIN)
@@ -117,6 +127,52 @@ stil.configure("TButton", padding=(12, 6), background="#E2E8F0", borderwidth=0)
 stil.map("TButton", background=[("active", "#CBD5E1")])
 stil.configure("Ana.TButton", background=MAVI, foreground="white", font=("Segoe UI", 10, "bold"))
 stil.map("Ana.TButton", background=[("active", "#1D4ED8")])
+stil.configure("TNotebook", tabposition="n")  # menüler ortada
+stil.configure("TNotebook.Tab", padding=(22, 9), font=("Segoe UI", 10, "bold"))
+
+dugme_resimleri = []
+
+def yuvarlak_dugme(ad, renk, uzerinde, basili, yazi="white", punto=10):
+    """Yuvarlak köşeli ttk düğme stili oluşturur."""
+    from PIL import Image, ImageDraw, ImageTk
+    def resim(dolgu):
+        img = Image.new("RGBA", (128, 128), (0, 0, 0, 0))
+        ImageDraw.Draw(img).rounded_rectangle((0, 0, 127, 127), 44, fill=dolgu)
+        foto = ImageTk.PhotoImage(img.resize((32, 32), Image.LANCZOS))
+        dugme_resimleri.append(foto)
+        return foto
+    oge = f"Yuvarlak{len(dugme_resimleri)}.button"
+    stil.element_create(oge, "image", resim(renk), ("disabled", resim("#CBD5E1")), ("pressed", resim(basili)),
+                        ("active", resim(uzerinde)), border=12, sticky="nsew")
+    stil.layout(ad, [(oge, {"sticky": "nsew", "children": [("Button.padding", {
+        "sticky": "nsew", "children": [("Button.label", {"sticky": "nsew"})]})]})])
+    stil.configure(ad, background=ZEMIN, foreground=yazi, padding=(8, 1), anchor="center",
+                   font=("Segoe UI", punto, "bold"))
+    stil.map(ad, background=[("active", ZEMIN)], foreground=[("disabled", "#F8FAFC")])
+
+def yuvarlak_menu():
+    from PIL import Image, ImageDraw, ImageTk
+    def resim(dolgu):  # kenarlardaki boşluk menü düğmelerini ayırır
+        img = Image.new("RGBA", (160, 144), (0, 0, 0, 0))
+        ImageDraw.Draw(img).rounded_rectangle((16, 4, 143, 139), 48, fill=dolgu)
+        foto = ImageTk.PhotoImage(img.resize((40, 36), Image.LANCZOS))
+        dugme_resimleri.append(foto)
+        return foto
+    stil.element_create("Menu.tab", "image", resim("#E2E8F0"), ("selected", resim(MAVI)),
+                        ("active", resim("#CBD5E1")), border=(16, 12), sticky="nsew")
+    stil.layout("TNotebook.Tab", [("Menu.tab", {"sticky": "nsew", "children": [("Notebook.padding", {
+        "sticky": "nsew", "children": [("Notebook.label", {"sticky": ""})]})]})])
+    stil.configure("TNotebook", tabmargins=(0, 6, 0, 6), lightcolor=ZEMIN, darkcolor=ZEMIN, bordercolor=ZEMIN)
+    stil.configure("TNotebook.Tab", background=ZEMIN, padding=(12, 2))
+    stil.map("TNotebook.Tab", background=[("selected", ZEMIN), ("active", ZEMIN)],
+             foreground=[("selected", "white")], padding=[("selected", (12, 2))], expand=[("selected", (0, 0, 0, 0))])
+
+yuvarlak_menu()
+yuvarlak_dugme("TButton", "#E2E8F0", "#CBD5E1", "#94A3B8", KOYU)
+yuvarlak_dugme("Ana.TButton", MAVI, "#1D4ED8", "#1E40AF")
+yuvarlak_dugme("Yesil.TButton", "#16A34A", "#15803D", "#166534", punto=14)
+yuvarlak_dugme("Gri.TButton", "#64748B", "#475569", "#334155", punto=12)
+yuvarlak_dugme("Turuncu.TButton", "#EA580C", "#C2410C", "#9A3412", punto=12)
 stil.configure("Treeview", rowheight=28, background="white", fieldbackground="white")
 stil.map("Treeview", background=[("selected", MAVI)], foreground=[("selected", "white")])
 stil.configure("Treeview.Heading", background=KOYU, foreground="white", padding=6, font=("Segoe UI", 10, "bold"))
@@ -215,6 +271,81 @@ sol, sag = tk.Frame(form, bg=ZEMIN), tk.Frame(form, bg=ZEMIN)
 sol.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
 sag.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
 
+def desen_noktasi(n, boy):
+    return (n % 3 + 0.5) * boy / 3, (n // 3 + 0.5) * boy / 3
+
+class DesenKutusu(tk.Canvas):
+    """3x3 ekran kilidi deseni. Noktalar 1-9 arası numaralanır."""
+    def __init__(self, ana, boy=180):
+        super().__init__(ana, width=boy, height=boy, bg="#F1F5F9", highlightthickness=1,
+                         highlightbackground="#CBD5E1", cursor="hand2")
+        self.boy, self.yol = boy, []
+        self.degisti = None  # fareyle çizilince çağrılır
+        self.bind("<Button-1>", self.dokun)
+        self.bind("<B1-Motion>", self.dokun)
+        self.ciz()
+
+    def dokun(self, e):
+        for n in range(9):
+            x, y = desen_noktasi(n, self.boy)
+            if (e.x - x) ** 2 + (e.y - y) ** 2 <= (self.boy / 8) ** 2 and n not in self.yol:
+                if self.yol:  # aradaki atlanan nokta da desene girer
+                    son = self.yol[-1]
+                    satir, sutun = son // 3 + n // 3, son % 3 + n % 3
+                    orta = satir // 2 * 3 + sutun // 2
+                    if satir % 2 == 0 and sutun % 2 == 0 and orta not in self.yol:
+                        self.yol.append(orta)
+                self.yol.append(n)
+                self.ciz()
+                if self.degisti:
+                    self.degisti()
+
+    def ciz(self):
+        self.delete("all")
+        for a, b in zip(self.yol, self.yol[1:]):
+            self.create_line(*desen_noktasi(a, self.boy), *desen_noktasi(b, self.boy), fill="#2563EB", width=4,
+                             arrow="last", arrowshape=(16, 18, 6))
+        r = self.boy / 16
+        for n in range(9):
+            x, y = desen_noktasi(n, self.boy)
+            renk = "#16A34A" if self.yol[:1] == [n] else "#2563EB" if n in self.yol else "#94A3B8"
+            self.create_oval(x - r, y - r, x + r, y + r, fill=renk, outline="")
+            if n in self.yol:
+                self.create_text(x, y, text=str(self.yol.index(n) + 1), fill="white",
+                                 font=("Segoe UI", 8, "bold"))
+
+    def al(self):
+        return "-".join(str(n + 1) for n in self.yol)
+
+    def yaz(self, metin):
+        self.yol = [int(n) - 1 for n in (metin or "").split("-") if n]
+        self.ciz()
+
+    def temizle(self):
+        self.yaz("")
+
+def desen_bagla(kutu_sifre, desen):
+    """Şifre yazılınca desen çizilir, desen çizilince şifre yazılır."""
+    def sifreden(*_):
+        m = kutu_sifre.get().strip()
+        # yalnızca 1-9 arası, tekrarsız rakamlar desene çevrilebilir
+        uygun = m and set(m) <= set("123456789") and len(set(m)) == len(m)
+        desen.yaz("-".join(m) if uygun else "")
+
+    def desenden():
+        kutu_sifre.delete(0, "end")
+        kutu_sifre.insert(0, desen.al().replace("-", ""))
+
+    desen.degisti = desenden
+    kutu_sifre.bind("<KeyRelease>", sifreden, add="+")
+    for olay in ("<<Paste>>", "<<Cut>>"):
+        kutu_sifre.bind(olay, lambda e: kutu_sifre.after_idle(sifreden), add="+")
+
+def desen_sil(kutu_sifre, desen):
+    if desen.yol and kutu_sifre.get() == desen.al().replace("-", ""):
+        kutu_sifre.delete(0, "end")
+    desen.temizle()
+
 def kart(ana, baslik, renk, buyu=False):
     dis = tk.Frame(ana, bg="white", highlightbackground=renk, highlightthickness=2)
     dis.pack(fill="both", expand=buyu, pady=(0, 10))
@@ -251,6 +382,14 @@ giris["fiyat"] = alan(ucret, "Müşteri Fiyatı (TL)", 0, 2)
 giris["yuzde"] = alan(ucret, "Nezar Yüzdesi (%)", 0, 3)
 cevir_kart = kart(sag, "💱  Döviz Çevirici", "#0F766E")
 cevir = [alan(cevir_kart, metin, 2 * n, 0) for n, metin in enumerate(("Türk Lirası", "Dolar Kuru", "Dolar ($)"))]
+kilit_kart = kart(sag, "🔑  Cihaz Kilidi", "#475569")
+admin_sifre = alan(kilit_kart, "Cihaz Şifresi", 0, 0)
+admin_desen = DesenKutusu(kilit_kart, 150)
+admin_desen.grid(row=2, column=0)
+desen_bagla(admin_sifre, admin_desen)
+for _olay in ("<Return>", "<KP_Enter>"):
+    admin_sifre.bind(_olay, lambda e: enter_kaydet(e))
+ttk.Button(kilit_kart, text="Deseni Temizle", command=lambda: desen_sil(admin_sifre, admin_desen)).grid(row=3, column=0, pady=(4, 0))
 
 ozet_yazi = tk.Label(sol, bg=ZEMIN, fg="#B91C1C", font=("Segoe UI", 10, "bold"))
 ozet_yazi.pack()
@@ -272,6 +411,7 @@ cevir[0].bind("<KeyRelease>", lambda e: cevirici(0))
 cevir[1].bind("<KeyRelease>", lambda e: cevirici(2))
 cevir[2].bind("<KeyRelease>", lambda e: cevirici(2))
 duzenlenen = None
+onaylanan = None  # onaylanmakta olan bekleyen kaydın numarası
 
 def hesapla(*_):
     try:
@@ -290,11 +430,13 @@ def hesapla(*_):
     return usd, kur, fiyat, yuzde, maliyet, kar, nezar, murat
 
 def temizle():
-    global duzenlenen
-    duzenlenen = None
+    global duzenlenen, onaylanan
+    duzenlenen = onaylanan = None
     yuzde = giris["yuzde"].get()
     for e in giris.values():
         e.delete(0, "end")
+    admin_sifre.delete(0, "end")
+    admin_desen.temizle()
     kopya_btn.pack_forget()
     giris["tarih"].insert(0, bugun())
     giris["tel"].insert(0, TEL_ON)
@@ -329,19 +471,24 @@ def kaydet():
                        "yuzde=?,maliyet=?,kar=?,nezar=?,murat=? WHERE id=?", v + [duzenlenen])
         else:
             db.execute("INSERT INTO kayit(tarih,ad,tel,model,ariza,malzeme,usd,kur,fiyat,yuzde,maliyet,kar,"
-                       "nezar,murat) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", v)
+                       "nezar,murat,sifre,desen) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                       v + [admin_sifre.get().strip(), admin_desen.al()])
+            if onaylanan:
+                db.execute("DELETE FROM bekleyen WHERE id=?", (onaylanan,))
+        if duzenlenen:
+            db.execute("UPDATE kayit SET sifre=?,desen=? WHERE id=?",
+                       (admin_sifre.get().strip(), admin_desen.al(), duzenlenen))
     temizle()
     yenile()
+    bekleyenleri_goster()
     messagebox.showinfo("Tamam", "Kayıt yapıldı.")
 
 for k in ("usd", "kur", "fiyat", "yuzde"):
     giris[k].bind("<KeyRelease>", hesapla)
-kaydet_btn = tk.Button(dugmeler, command=kaydet, bg="#16A34A", fg="white", activebackground="#15803D",
-                       activeforeground="white", font=("Segoe UI", 14, "bold"), relief="flat",
-                       cursor="hand2", pady=8)
+kaydet_btn = ttk.Button(dugmeler, command=kaydet, style="Yesil.TButton", cursor="hand2")
 kaydet_btn.pack(side="left", fill="x", expand=True)
-tk.Button(dugmeler, text="Temizle", command=temizle, bg="#64748B", fg="white", relief="flat",
-          font=("Segoe UI", 12, "bold"), cursor="hand2", padx=20, pady=8).pack(side="left", fill="y", padx=(8, 0))
+ttk.Button(dugmeler, text="Temizle", command=temizle, style="Gri.TButton", cursor="hand2"
+           ).pack(side="left", fill="y", padx=(8, 0))
 
 def enter_kaydet(_):
     kaydet()
@@ -386,8 +533,8 @@ def kopya_olustur():
     if kaydet():
         duzenlenen = eski
 
-kopya_btn = tk.Button(dugmeler, text="Ekstra Kopya Oluştur", command=kopya_olustur, bg="#EA580C", fg="white",
-                      relief="flat", font=("Segoe UI", 12, "bold"), cursor="hand2", padx=14, pady=8)
+kopya_btn = ttk.Button(dugmeler, text="Ekstra Kopya Oluştur", command=kopya_olustur, style="Turuncu.TButton",
+                       cursor="hand2")
 
 # ---------- KAYITLAR ----------
 ust = ttk.Frame(s_kayit)
@@ -408,9 +555,10 @@ def kayitlari_goster(*_):
     doldur(t_kayit, satirlar)
 
 def duzenle():
-    global duzenlenen
+    global duzenlenen, onaylanan
     if not t_kayit.selection():
         return
+    onaylanan = None
     r = db.execute("SELECT * FROM kayit WHERE id=?", (t_kayit.selection()[0],)).fetchone()
     duzenlenen = r[0]
     for (k, _), v in zip(ALANLAR, r[1:11]):
@@ -423,6 +571,10 @@ def duzenle():
     numara = tel_bicim(r[3] or "") or TEL_ON
     giris["tel"].delete(0, "end")
     giris["tel"].insert(0, numara)
+    admin_sifre.delete(0, "end")
+    kilit = db.execute("SELECT sifre, desen FROM kayit WHERE id=?", (duzenlenen,)).fetchone()
+    admin_sifre.insert(0, kilit[0] or "")
+    admin_desen.yaz(kilit[1])
     kaydet_btn.config(text="Değişikliği Kaydet")
     kopya_btn.pack(side="left", fill="y", padx=(8, 0))
     hesapla()
@@ -747,7 +899,7 @@ def odeme_tikla(e):
 
 def odeme_sil():
     secili = t_odeme.selection()
-    if not secili or not secili[0].isdigit():
+    if not secili or not secili[0].lstrip("-").isdigit():
         return messagebox.showinfo("Sil", "Önce + ile dönemi açıp silinecek ödemeyi seçin.")
     sil(t_odeme, "odeme")
 
@@ -950,6 +1102,10 @@ HAZIR_MODELLER = (
     + [f"iPhone {n}{e}" for n in (12, 13) for e in (" mini", "", " Pro", " Pro Max")]
     + [f"iPhone {n}{e}" for n in (14, 15, 16) for e in ("", " Plus", " Pro", " Pro Max")]
     + modelleri("iPhone", "16e, 17, 17e, 17 Pro, 17 Pro Max, Air, 18 Pro, 18 Pro Max, Duo, 18, 18e, Air 2")
+    + modelleri("iPad", "5, 6, 7, 8, 9, 10, Air, Air 2, Air 3, Air 4, Air 5, mini 2, mini 3, mini 4, mini 5, "
+                "mini 6, Pro 9.7, Pro 10.5, Pro 11, Pro 12.9, Pro 13")
+    + modelleri("Apple Watch", "SE, Series 3, Series 4, Series 5, Series 6, Series 7, Series 8, Series 9, "
+                "Series 10, Ultra, Ultra 2")
     + [f"Samsung Galaxy S{n}{e}" for n in range(20, 27) for e in ("", "+", " Ultra")]
     + modelleri("Samsung Galaxy", "S20 FE, S21 FE, S23 FE, S24 FE, Note 8, Note 9, Note 10, Note 10+, Note 20, "
                 "Note 20 Ultra, A10, A11, A12, A13, A14, A15, A16, A20, A21s, A22, A23, A24, A25, A26, A30, A31, "
@@ -964,11 +1120,8 @@ HAZIR_MODELLER = (
     + modelleri("Honor", "8X, 50, 70, 90, X7, X8, X9, Magic5 Lite, Magic6 Lite")
 )
 
-# Android modelleri: Google Play desteklenen cihaz listesi, haftada bir yenilenir
-MODEL_DOSYASI = os.path.join(AYAR_KLASORU, "modeller.txt")
-MARKALAR = {"samsung", "xiaomi", "redmi", "poco", "huawei", "honor", "oppo", "vivo", "iqoo", "realme", "oneplus",
-            "google", "motorola", "nokia", "tecno", "infinix", "general mobile", "vestel", "casper", "reeder",
-            "tcl", "sony", "lge", "asus", "zte", "alcatel", "lenovo", "nothing", "omix", "hiking"}
+# Android modelleri: Google Play desteklenen cihaz listesi (tüm markalar), haftada bir yenilenir
+MODEL_DOSYASI = os.path.join(AYAR_KLASORU, "modeller_tum.txt")
 internet_modelleri = []
 
 def internet_modelleri_yukle():
@@ -979,7 +1132,7 @@ def internet_modelleri_yukle():
                 metin = cevap.read().decode("utf-16")
             adlar = {}
             for r in csv.reader(io.StringIO(metin)):
-                if len(r) > 1 and r[0].strip().lower() in MARKALAR and r[1].strip():
+                if len(r) > 1 and r[0].strip() and r[1].strip() and r[0].strip() != "Retail Branding":
                     marka, ad = r[0].strip(), r[1].strip()
                     if not ad.casefold().startswith(marka.casefold()):
                         ad = f"{marka} {ad}"
@@ -988,10 +1141,10 @@ def internet_modelleri_yukle():
                 yaz_dosya(MODEL_DOSYASI, "\n".join(sorted(adlar.values())))
     except Exception:
         pass  # internet yoksa eldeki liste kullanılır
-    internet_modelleri.extend(oku(MODEL_DOSYASI).splitlines())
+    internet_modelleri.extend((m.casefold().replace(" ", ""), m) for m in oku(MODEL_DOSYASI).splitlines())
 
 threading.Thread(target=internet_modelleri_yukle, daemon=True).start()
-model_kutusu = giris["model"]
+model_kutusu = giris["model"]  # öneri listesinin o an bağlı olduğu kutu
 oneri = tk.Listbox(pencere, height=8, font=("Segoe UI", 12), relief="solid", bd=1, exportselection=False,
                    selectbackground=MAVI, selectforeground="white")
 
@@ -999,6 +1152,8 @@ def oneri_kapat(*_):
     oneri.place_forget()
 
 def oneri_goster(e):
+    global model_kutusu
+    model_kutusu = e.widget
     if e.keysym in ("Up", "Down", "Return", "KP_Enter", "Escape", "Tab", "Shift_L", "Shift_R"):
         return
     parcalar = model_kutusu.get().casefold().split()
@@ -1007,14 +1162,16 @@ def oneri_goster(e):
     eski = [r[0] for r in db.execute("SELECT TRIM(model) FROM kayit WHERE TRIM(model)<>'' "
                                      "GROUP BY TRIM(model) ORDER BY COUNT(*) DESC")]
     bulunan = {}
-    for m in eski + HAZIR_MODELLER + internet_modelleri:
-        duz = m.casefold().replace(" ", "")
+    yerel = ((m.casefold().replace(" ", ""), m) for m in eski + HAZIR_MODELLER)
+    for duz, m in (*yerel, *internet_modelleri):
         if all(p in duz for p in parcalar):
             bulunan.setdefault(duz, m)
+            if len(bulunan) >= 100:
+                break
     if not bulunan:
         return oneri_kapat()
     oneri.delete(0, "end")
-    for m in list(bulunan.values())[:30]:
+    for m in list(bulunan.values()):
         oneri.insert("end", m)
     oneri.config(height=min(oneri.size(), 8))
     oneri.place(x=model_kutusu.winfo_rootx() - pencere.winfo_rootx(),
@@ -1038,21 +1195,822 @@ def oneri_gez(adim):
         oneri.see(n)
     return "break"
 
-def model_enter(e):
-    if oneri.winfo_ismapped() and oneri.curselection():
-        oneri_sec()
-        return "break"
-    oneri_kapat()
-    return enter_kaydet(e)
+def oneri_bagla(kutu_model, enter_islevi):
+    def model_enter(e):
+        if oneri.winfo_ismapped() and oneri.curselection():
+            oneri_sec()
+            return "break"
+        oneri_kapat()
+        return enter_islevi(e)
 
-model_kutusu.bind("<KeyRelease>", oneri_goster)
-model_kutusu.bind("<Down>", lambda e: oneri_gez(1))
-model_kutusu.bind("<Up>", lambda e: oneri_gez(-1))
-model_kutusu.bind("<Return>", model_enter)
-model_kutusu.bind("<KP_Enter>", model_enter)
-model_kutusu.bind("<Escape>", oneri_kapat)
-model_kutusu.bind("<FocusOut>", lambda e: pencere.after(200, lambda: pencere.focus_get() is not oneri and oneri_kapat()))
+    kutu_model.bind("<KeyRelease>", oneri_goster)
+    kutu_model.bind("<Down>", lambda e: oneri_gez(1))
+    kutu_model.bind("<Up>", lambda e: oneri_gez(-1))
+    kutu_model.bind("<Return>", model_enter)
+    kutu_model.bind("<KP_Enter>", model_enter)
+    kutu_model.bind("<Escape>", oneri_kapat)
+    kutu_model.bind("<FocusOut>", lambda e: pencere.after(
+        200, lambda: pencere.focus_get() is not oneri and oneri_kapat()))
+
+oneri_bagla(giris["model"], enter_kaydet)
 oneri.bind("<ButtonRelease-1>", oneri_sec)
 defter.bind("<<NotebookTabChanged>>", oneri_kapat, add="+")
 
+# ---------- KULLANICI GİRİŞİ VE ONAY ----------
+ROLLER = {"Administrator": "sifre_admin", "Client": "sifre_client"}
+aktif_rol = None
+
+def sifre_ozeti(sifre, tuz):
+    return hashlib.pbkdf2_hmac("sha256", sifre.encode(), tuz, 200_000).hex()
+
+def sifre_yaz(anahtar, sifre):
+    tuz = os.urandom(16)
+    with db:
+        db.execute("INSERT OR REPLACE INTO ayar VALUES(?,?)", (anahtar, f"{tuz.hex()}${sifre_ozeti(sifre, tuz)}"))
+
+def sifre_dogru(anahtar, sifre):
+    r = db.execute("SELECT deger FROM ayar WHERE anahtar=?", (anahtar,)).fetchone()
+    if not r:
+        return False
+    tuz, ozet = r[0].split("$")
+    return hmac.compare_digest(sifre_ozeti(sifre, bytes.fromhex(tuz)), ozet)
+
+def sifreler_var():
+    return db.execute("SELECT COUNT(*) FROM ayar WHERE anahtar IN ('sifre_admin','sifre_client')").fetchone()[0] == 2
+
+def pencere_ac(baslik, alt_yazi):
+    d = tk.Toplevel(pencere, bg="white")
+    d.withdraw()  # ortalanana kadar gizli
+    d.title("Müşteri Kayıt Programı")
+    d.resizable(False, False)
+    tk.Frame(d, bg="#F07800", height=6).pack(fill="x")
+    ic = tk.Frame(d, bg="white", padx=44, pady=26)
+    ic.pack(fill="both", expand=True)
+    tk.Label(ic, image=logo_hakkinda, bg="white").pack()
+    tk.Label(ic, text=baslik, bg="white", fg=KOYU, font=("Segoe UI", 17, "bold")).pack(pady=(16, 2))
+    tk.Label(ic, text=alt_yazi, bg="white", fg="#64748B", font=("Segoe UI", 10)).pack(pady=(0, 18))
+    return d, ic
+
+def sifre_alani(ic, metin):
+    tk.Label(ic, text=metin, bg="white", fg="#334155", font=("Segoe UI", 10, "bold")).pack(anchor="w")
+    e = tk.Entry(ic, width=28, show="●", font=("Segoe UI", 13), relief="flat", bg="#F1F5F9",
+                 highlightthickness=2, highlightbackground="#CBD5E1", highlightcolor=MAVI)
+    e.pack(fill="x", pady=(4, 10), ipady=6)
+    return e
+
+def goster_secimi(ic, kutular_s):
+    goster = tk.BooleanVar(value=False)
+    def degistir():
+        for e in kutular_s:
+            e.config(show="" if goster.get() else "●")
+    tk.Checkbutton(ic, text="Şifreyi göster", variable=goster, command=degistir, bg="white",
+                   activebackground="white", fg="#475569", font=("Segoe UI", 9)).pack(anchor="w")
+
+def ana_dugme(ic, metin, komut):
+    b = ttk.Button(ic, text=metin, command=komut, style="Ana.TButton", cursor="hand2")
+    b.pack(fill="x", pady=(4, 0), ipady=4)
+    return b
+
+def pencereyi_goster(d, odak):
+    d.update_idletasks()
+    x = (d.winfo_screenwidth() - d.winfo_reqwidth()) // 2
+    y = max((d.winfo_screenheight() - d.winfo_reqheight()) // 3, 0)
+    d.geometry(f"+{x}+{y}")
+    d.deiconify()
+    d.lift()
+    odak.focus_force()
+    d.grab_set()
+    pencere.wait_window(d)
+
+def sifre_belirle():
+    d, ic = pencere_ac("Şifreleri Belirle", "Her kullanıcı için en az 4 karakterlik bir şifre girin")
+    alanlar = {}
+    for rol in ROLLER:
+        alanlar[rol] = (sifre_alani(ic, f"{rol} şifresi"), sifre_alani(ic, f"{rol} şifresi (tekrar)"))
+    goster_secimi(ic, [e for cift in alanlar.values() for e in cift])
+    hata = tk.Label(ic, bg="white", fg="#DC2626", font=("Segoe UI", 10))
+    hata.pack(pady=4)
+    sonuc = []
+
+    def tamam(*_):
+        for rol, (ilk, tekrar) in alanlar.items():
+            if len(ilk.get()) < 4:
+                return hata.config(text=f"{rol} şifresi en az 4 karakter olmalı.")
+            if ilk.get() != tekrar.get():
+                return hata.config(text=f"{rol} şifreleri aynı değil.")
+        for rol, (ilk, _tekrar) in alanlar.items():
+            sifre_yaz(ROLLER[rol], ilk.get())
+        sonuc.append(True)
+        d.destroy()
+
+    ana_dugme(ic, "Kaydet", tamam)
+    d.bind("<Return>", tamam)
+    d.bind("<KP_Enter>", tamam)
+    d.bind("<Escape>", lambda e: d.destroy())
+    pencereyi_goster(d, alanlar["Administrator"][0])
+    return bool(sonuc)
+
+hatali_giris = 0
+kilit_bitis = 0.0
+
+def giris_penceresi(varsayilan="Client"):
+    d, ic = pencere_ac("Hoş Geldiniz", "Devam etmek için giriş yapın")
+    secim = tk.StringVar(value=varsayilan)
+    roller = tk.Frame(ic, bg="white")
+    roller.pack(fill="x", pady=(0, 16))
+    for n, (rol, simge_r) in enumerate((("Client", "👤"), ("Administrator", "🔒"))):
+        roller.columnconfigure(n, weight=1, uniform="rol")
+        tk.Radiobutton(roller, text=f"{simge_r}  {rol}", value=rol, variable=secim, indicatoron=False,
+                       bg="#F1F5F9", fg=KOYU, selectcolor="#DBEAFE", activebackground="#E2E8F0",
+                       relief="flat", offrelief="flat", bd=0, font=("Segoe UI", 11, "bold"),
+                       cursor="hand2", pady=10).grid(row=0, column=n, sticky="ew", padx=3)
+    sifre = sifre_alani(ic, "Şifre")
+    goster_secimi(ic, [sifre])
+    hata = tk.Label(ic, bg="white", fg="#DC2626", font=("Segoe UI", 10))
+    hata.pack(pady=4)
+    sonuc = []
+
+    def kilit_kontrol():
+        if not d.winfo_exists():
+            return
+        kalan = int(kilit_bitis - time.monotonic() + 0.99)
+        if kalan > 0:
+            buton.config(state="disabled")
+            hata.config(text=f"Çok fazla hatalı deneme. {kalan} saniye bekleyin.")
+            d.after(500, kilit_kontrol)
+        else:
+            buton.config(state="normal")
+            hata.config(text="")
+
+    def tamam(*_):
+        global hatali_giris, kilit_bitis
+        if time.monotonic() < kilit_bitis:
+            return
+        if not sifre_dogru(ROLLER[secim.get()], sifre.get()):
+            sifre.delete(0, "end")
+            hatali_giris += 1
+            if hatali_giris >= 5:
+                hatali_giris = 0
+                kilit_bitis = time.monotonic() + 30
+                return kilit_kontrol()
+            return hata.config(text="Şifre yanlış. Tekrar deneyin.")
+        hatali_giris = 0
+        sonuc.append(secim.get())
+        d.destroy()
+
+    buton = ana_dugme(ic, "Giriş Yap", tamam)
+    secim.trace_add("write", lambda *_: (sifre.delete(0, "end"), sifre.focus_set()))
+    d.bind("<Return>", tamam)
+    d.bind("<KP_Enter>", tamam)
+    d.bind("<Escape>", lambda e: d.destroy())
+    kilit_kontrol()
+    pencereyi_goster(d, sifre)
+    return sonuc[0] if sonuc else None
+
+# ---------- TERMAL FİŞ ----------
+def ayar_oku(anahtar, varsayilan=""):
+    r = db.execute("SELECT deger FROM ayar WHERE anahtar=?", (anahtar,)).fetchone()
+    return r[0] if r else varsayilan
+
+def fis_resmi(k, genislik):
+    from PIL import Image, ImageDraw, ImageFont
+    def yazi_tipi(boy, kalin=False):
+        for yol in ((r"C:\Windows\Fonts\arialbd.ttf" if kalin else r"C:\Windows\Fonts\arial.ttf"),
+                    f"/usr/share/fonts/truetype/dejavu/DejaVuSans{'-Bold' if kalin else ''}.ttf"):
+            if os.path.exists(yol):
+                return ImageFont.truetype(yol, boy)
+        return ImageFont.load_default()
+    img = Image.new("L", (genislik, 3000), 255)
+    c = ImageDraw.Draw(img)
+    olcek = genislik / (576 if genislik > 400 else 470)  # dar kağıtta yazı büyük
+    buyuk, orta, kalin = (yazi_tipi(int(44 * olcek), True), yazi_tipi(int(26 * olcek)),
+                          yazi_tipi(int(28 * olcek), True))
+    y = 10
+
+    def satir(metin, tip, ortala=False):
+        nonlocal y
+        parcalar, simdiki = [], ""
+        for harf in metin:  # uzun metni alt satıra böl
+            if c.textlength(simdiki + harf, font=tip) > genislik - 16:
+                kes = simdiki.rfind(" ")
+                parcalar.append(simdiki[:kes] if kes > 0 else simdiki)
+                simdiki = simdiki[kes + 1:] if kes > 0 else ""
+            simdiki += harf
+        for p in parcalar + [simdiki]:
+            x = (genislik - c.textlength(p, font=tip)) / 2 if ortala else 8
+            c.text((x, y), p, font=tip, fill=0)
+            y += int(tip.size * 1.35)
+
+    def cizgi():
+        nonlocal y
+        c.line((8, y + 8, genislik - 8, y + 8), fill=0, width=2)
+        y += 20
+
+    satir("YILDIRIM BİLİŞİM", buyuk, True)
+    satir("Teslim Fişi", orta, True)
+    cizgi()
+    satir(f"Fiş No: {k['no']}", kalin)
+    satir(f"Tarih: {k['tarih']}", orta)
+    cizgi()
+    for baslik, anahtar in (("Müşteri", "ad"), ("Telefon", "tel"), ("Model", "model"), ("Arıza", "ariza"),
+                            ("Malzeme", "malzeme"), ("Cihaz Şifresi", "sifre")):
+        if k[anahtar]:
+            satir(f"{baslik}: {k[anahtar]}", kalin if anahtar in ("ad", "sifre") else orta)
+    if k["desen"]:
+        yol = [int(n) - 1 for n in k["desen"].split("-")]
+        cizgi()
+        satir("Ekran Deseni", kalin, True)
+        boy = int(300 * olcek)
+        sol_x, ust_y = (genislik - boy) // 2, y
+
+        def nokta(n):
+            x, yy = desen_noktasi(n, boy)
+            return sol_x + x, ust_y + yy
+        for a, b in zip(yol, yol[1:]):
+            c.line((*nokta(a), *nokta(b)), fill=0, width=5)
+        r = int(22 * olcek)
+        for n in range(9):
+            x, yy = nokta(n)
+            if n in yol:
+                c.ellipse((x - r, yy - r, x + r, yy + r), fill=0)
+                c.text((x, yy), str(yol.index(n) + 1), font=orta, fill=255, anchor="mm")
+            else:
+                c.ellipse((x - r / 3, yy - r / 3, x + r / 3, yy + r / 3), fill=0)
+        y += boy + 10
+    cizgi()
+    y += 50
+    satir("İmza: ______________", orta)
+    y += 40
+    return img.crop((0, 0, genislik, y)).point(lambda p: 255 if p > 150 else 0)
+
+def etiket_resmi(k, w, h):
+    """Tüm fişi tek etikete sığdırır: sığana kadar yazı ve desen küçülür."""
+    from PIL import Image, ImageDraw, ImageFont
+    def tip(boy, kalin):
+        for yol in ((r"C:\Windows\Fonts\arialbd.ttf" if kalin else r"C:\Windows\Fonts\arial.ttf"),
+                    f"/usr/share/fonts/truetype/dejavu/DejaVuSans{'-Bold' if kalin else ''}.ttf"):
+            if os.path.exists(yol):
+                return ImageFont.truetype(yol, boy)
+        return ImageFont.load_default()
+    yatay = w > h
+    metinler = [("YILDIRIM BİLİŞİM", True), (f"No:{k['no']}  {k['tarih']}", False), (k["ad"], True), (k["tel"], True),
+                (k["model"], False), (k["ariza"], False), (k["malzeme"], False),
+                (f"Şifre: {k['sifre']}" if k["sifre"] else "", True)]
+    yol = [int(n) - 1 for n in (k["desen"] or "").split("-") if n]
+    for boy in range(24, 9, -1):
+        img = Image.new("L", (w, h), 255)
+        c = ImageDraw.Draw(img)
+        desen = min(int(boy * 6.5), h - 16 if yatay else w - 16) if yol else 0
+        genis = w - 12 - (desen if yatay else 0)
+        y = 4
+        for metin, kalin in metinler:
+            if not metin:
+                continue
+            f, satir = tip(boy, kalin), ""
+            for kelime in str(metin).split():
+                aday = (satir + " " + kelime).strip()
+                if satir and c.textlength(aday, font=f) > genis:
+                    c.text((6, y), satir, font=f, fill=0)
+                    y, satir = y + int(boy * 1.15), kelime
+                else:
+                    satir = aday
+            while c.textlength(satir, font=f) > genis and len(satir) > 1:
+                satir = satir[:-1]
+            c.text((6, y), satir, font=f, fill=0)
+            y += int(boy * 1.15)
+        if y + (0 if yatay else desen) <= h - 4:
+            break
+    if yol:
+        sx, sy = (w - desen - 2, (h - desen) // 2) if yatay else ((w - desen) // 2, h - desen - 2)
+        def nokta(n):
+            x, yy = desen_noktasi(n, desen)
+            return sx + x, sy + yy
+        for a, b in zip(yol, yol[1:]):
+            c.line((*nokta(a), *nokta(b)), fill=0, width=3)
+        for n in range(9):
+            x, yy = nokta(n)
+            r = desen / 11 if n in yol else desen / 40
+            c.ellipse((x - r, yy - r, x + r, yy + r), fill=0)
+            if n in yol:
+                c.text((x, yy), str(yol.index(n) + 1), font=tip(max(int(r * 1.5), 8), True), fill=255, anchor="mm")
+    return img.point(lambda p: 255 if p > 150 else 0)
+
+def ps_calistir(komut):
+    return subprocess.run(["powershell", "-NoProfile", "-Command",
+                           "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+                           "Add-Type -AssemblyName System.Drawing; " + komut],
+                          check=True, timeout=30, capture_output=True,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.decode("utf-8", "replace")
+
+def ps_metin(m):
+    for t in ("'", "\u2018", "\u2019"):
+        m = m.replace(t, t * 2)
+    return f"'{m}'"
+
+def fis_yazdir(k):
+    try:
+        mm = ayar_oku("kagit", "30x40")
+        yol = os.path.join(AYAR_KLASORU, "fis.png")
+        etiket = "x" in mm
+        if etiket:
+            en, boy_mm = map(int, mm.split("x"))
+            resim = etiket_resmi(k, en * 8, boy_mm * 8)  # 203 dpi: 8 nokta/mm
+        else:
+            resim = fis_resmi(k, 576 if mm == "80" else 384)
+        resim.save(yol, dpi=(203, 203))
+        gen = round(en / 0.254) if etiket else 283 if mm == "80" else 189  # genişlik, 1/100 inç
+        pay = 0 if etiket else 20  # etikette fazladan boşluk ikinci etikete taşar
+        yazici = ayar_oku("yazici")
+        secim = f"$d.PrinterSettings.PrinterName={ps_metin(yazici)}; " if yazici else ""
+        sonuc = ps_calistir(
+            f"$img=[System.Drawing.Image]::FromFile({ps_metin(yol)}); "
+            "$d=New-Object System.Drawing.Printing.PrintDocument; " + secim +
+            "$d.PrintController=New-Object System.Drawing.Printing.StandardPrintController; "
+            f"$y=[int]({gen}*$img.Height/$img.Width); "
+            f"$d.DefaultPageSettings.PaperSize=New-Object System.Drawing.Printing.PaperSize('Fis',{gen},($y+{pay})); "
+            "$d.DefaultPageSettings.Margins=New-Object System.Drawing.Printing.Margins(0,0,0,0); "
+            f"$d.add_PrintPage({{param($s,$e) $g=[Math]::Min({gen},$e.PageSettings.PrintableArea.Width); "
+            "$e.Graphics.DrawImage($img,0,0,$g,$g*$img.Height/$img.Width)}); if ($d.PrinterSettings.PrinterName -match 'PDF|XPS') { 'SANAL' } else { $d.Print() }")
+        if "SANAL" in sonuc:  # PDF yazıcısı pencere açıp bekler: fişi doğrudan dosyaya kaydet
+            klasor = os.path.join(KLASOR, "fisler")
+            os.makedirs(klasor, exist_ok=True)
+            pdf = os.path.join(klasor, f"fis_{k['no']}_{datetime.now():%Y%m%d_%H%M%S}.pdf")
+            resim.save(pdf, resolution=203)
+            os.startfile(pdf)
+        return True
+    except subprocess.TimeoutExpired:
+        messagebox.showerror("Yazdırılamadı", "Yazıcı 30 saniye içinde yanıt vermedi.\n"
+                             "Yazıcının açık ve bağlı olduğunu kontrol edin.")
+        return False
+    except Exception as hata:
+        ayrinti = getattr(hata, "stderr", None)
+        messagebox.showerror("Yazdırılamadı", "Kayıt alındı ama fiş yazdırılamadı.\nYazıcıyı kontrol edin.\n\n"
+                             + (ayrinti.decode("utf-8", "replace")[:300] if ayrinti else str(hata)))
+        return False
+
+# Client ekranı: müşteri, cihaz ve cihaz kilidi bilgileri
+s_client = ttk.Frame(defter, padding=20)
+defter.add(s_client, text="Müşteri Kaydı")
+client_ust = tk.Frame(s_client, bg=ZEMIN)
+client_ust.pack(fill="x")
+client_sol, client_sag = tk.Frame(client_ust, bg=ZEMIN), tk.Frame(client_ust, bg=ZEMIN)
+client_sag.pack(side="right", fill="y", padx=(12, 0))
+client_sol.pack(side="left", fill="both", expand=True)
+client_kart = kart(client_sol, "👤  Yeni Müşteri Kaydı", "#2563EB")
+client_kart.columnconfigure(1, weight=1)
+client_giris = {}
+for n, (k, metin) in enumerate((("tarih", "Tarih"), ("ad", "Müşteri Adı"), ("tel", "Telefon Numarası"),
+                                ("model", "Cihaz Modeli"), ("ariza", "Cihaz Arızası"), ("malzeme", "Malzeme"),
+                                ("sifre", "Cihaz Şifresi"))):
+    tk.Label(client_kart, text=metin, bg="white", font=("Segoe UI", 11, "bold")
+             ).grid(row=n, column=0, sticky="w", padx=8)
+    e = tk.Entry(client_kart, font=("Segoe UI", 13), relief="flat", bg="#F1F5F9",
+                 highlightthickness=2, highlightbackground="#CBD5E1", highlightcolor=MAVI)
+    e.grid(row=n, column=1, sticky="ew", padx=8, pady=4, ipady=3)
+    client_giris[k] = e
+desen_kart = kart(client_sag, "🔑  Ekran Deseni", "#475569")
+client_desen = DesenKutusu(desen_kart, 240)
+client_desen.pack()
+desen_bagla(client_giris["sifre"], client_desen)
+tk.Label(desen_kart, text="Fareyle basılı tutup noktaların üzerinden çizin.\nYeşil nokta başlangıçtır.",
+         bg="white", fg="#64748B").pack(pady=6)
+ttk.Button(desen_kart, text="Deseni Temizle", command=lambda: desen_sil(client_giris["sifre"], client_desen)).pack()
+son_fis = None
+
+def client_temizle():
+    for e in client_giris.values():
+        e.delete(0, "end")
+    client_desen.temizle()
+    client_giris["tarih"].insert(0, bugun())
+    client_giris["tel"].insert(0, TEL_ON)
+
+def client_kaydet(*_):
+    global son_fis
+    v = {k: e.get().strip() for k, e in client_giris.items()}
+    try:
+        v["tarih"] = iso(v["tarih"])
+    except ValueError:
+        return messagebox.showerror("Hata", "Tarih GG.AA.YYYY şeklinde olmalı.")
+    if not v["ad"]:
+        return messagebox.showerror("Hata", "Müşteri adını girin.")
+    if v["tel"] == TEL_ON:
+        v["tel"] = ""
+    elif v["tel"].startswith(TEL_ON) and len(v["tel"]) != 17:
+        return messagebox.showerror("Hata", "Telefon numarası eksik: +90 5XX XXX XX XX")
+    v["desen"] = client_desen.al()
+    with db:
+        no = db.execute("INSERT INTO bekleyen(tarih,ad,tel,model,ariza,malzeme,sifre,desen) "
+                        "VALUES(?,?,?,?,?,?,?,?)", list(v.values())).lastrowid
+    son_fis = dict(v, no=no, tarih=f"{trt(v['tarih'])} {datetime.now():%H:%M}")
+    client_temizle()
+    client_giris["ad"].focus_set()
+    if fis_yazdir(son_fis):
+        messagebox.showinfo("Tamam", "Kayıt onaya gönderildi, fiş yazdırıldı.")
+
+def tekrar_yazdir():
+    if not son_fis:
+        return messagebox.showinfo("Fiş", "Bu oturumda henüz kayıt yapılmadı.")
+    fis_yazdir(son_fis)
+
+def client_tel_duzelt(*_):
+    e = client_giris["tel"]
+    yeni = tel_yaz(e.get())
+    if yeni != e.get():
+        e.delete(0, "end")
+        e.insert(0, yeni)
+        e.icursor("end")
+
+for e in client_giris.values():
+    e.bind("<Return>", client_kaydet)
+    e.bind("<KP_Enter>", client_kaydet)
+client_giris["tel"].bind("<KeyRelease>",
+                         lambda ev: ev.keysym not in ("Left", "Right", "Home", "End", "Tab", "Shift_L",
+                                                      "Shift_R", "Return", "KP_Enter") and client_tel_duzelt())
+client_giris["tel"].bind("<<Paste>>", lambda ev: pencere.after_idle(client_tel_duzelt))
+ttk.Button(s_client, text="Kaydet, Onaya Gönder ve Fiş Yazdır", command=client_kaydet, style="Yesil.TButton",
+           cursor="hand2").pack(fill="x", ipady=4)
+ttk.Button(s_client, text="Son Fişi Tekrar Yazdır", command=tekrar_yazdir).pack(anchor="e", pady=6)
+
+# Administrator: Müşteri Kayıtları sekmesinin üstünde bekleyenler
+bek_cerceve = ttk.LabelFrame(s_kayit, text="Bekleyen Kayıtlar", padding=8)
+bek_cerceve.pack(fill="x", pady=(0, 8), before=s_kayit.winfo_children()[0])
+t_bekleyen = tablo(bek_cerceve, ("Durum", "Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Malzeme", "Şifre",
+                                 "Desen"))
+t_bekleyen.configure(height=4)
+t_bekleyen.master.pack_configure(expand=False)
+
+def bekleyenleri_goster():
+    secili = t_bekleyen.selection()
+    satirlar = [(r[0], ("Beklemede", trt(r[1]), *[x or "" for x in r[2:9]]))
+                for r in db.execute("SELECT * FROM bekleyen ORDER BY id")]
+    doldur(t_bekleyen, satirlar)
+    t_bekleyen.selection_set([i for i in secili if t_bekleyen.exists(i)])
+    bek_cerceve.config(text=f"Bekleyen Kayıtlar ({len(satirlar)})")
+
+def onayla():
+    global onaylanan
+    if not t_bekleyen.selection():
+        return messagebox.showinfo("Onay", "Önce bekleyen bir kayıt seçin.")
+    r = db.execute("SELECT * FROM bekleyen WHERE id=?", (t_bekleyen.selection()[0],)).fetchone()
+    if not r:
+        return bekleyenleri_goster()
+    temizle()
+    for k, v in zip(("tarih", "ad", "tel", "model", "ariza", "malzeme"), (trt(r[1]), *r[2:])):
+        giris[k].delete(0, "end")
+        giris[k].insert(0, v or (TEL_ON if k == "tel" else ""))
+    admin_sifre.insert(0, r[7] or "")
+    admin_desen.yaz(r[8])
+    onaylanan = r[0]
+    defter.select(s_form)
+    giris["usd"].focus_set()
+
+def reddet():
+    if t_bekleyen.selection() and messagebox.askyesno("Reddet", "Seçili bekleyen kayıt silinsin mi?"):
+        if onaylanan == int(t_bekleyen.selection()[0]):
+            temizle()
+        with db:
+            db.execute("DELETE FROM bekleyen WHERE id=?", (t_bekleyen.selection()[0],))
+        bekleyenleri_goster()
+
+bek_dugmeler = ttk.Frame(bek_cerceve)
+bek_dugmeler.pack(fill="x")
+ttk.Button(bek_dugmeler, text="Onayla", style="Ana.TButton", command=onayla).pack(side="left")
+ttk.Button(bek_dugmeler, text="Reddet", command=reddet).pack(side="left", padx=5)
+
+def bekleyen_izle():
+    if aktif_rol == "Administrator":
+        bekleyenleri_goster()
+    pencere.after(5000, bekleyen_izle)
+
+# ---------- PROFİLİM ----------
+s_profil = ttk.Frame(defter, padding=20)
+defter.add(s_profil, text="Profilim")
+profil_ad = tk.Label(s_profil, bg=ZEMIN, fg=KOYU, font=("Segoe UI", 16, "bold"))
+profil_ad.pack(anchor="w", pady=(0, 10))
+profil_alan = tk.Frame(s_profil, bg=ZEMIN)
+profil_alan.pack(fill="x")
+
+def profil_karti(baslik, renk):
+    dis = tk.Frame(profil_alan, bg=ZEMIN)
+    dis.pack(side="left", anchor="n", padx=(0, 12))
+    return dis, kart(dis, baslik, renk)
+
+def profil_kutusu(ana, metin):
+    tk.Label(ana, text=metin, bg="white", font=("Segoe UI", 10, "bold")).pack(anchor="w")
+    e = ttk.Entry(ana, width=28, show="●")
+    e.pack(fill="x", pady=(2, 8))
+    return e
+
+sifre_cercevesi, k = profil_karti("🔒  Şifremi Değiştir", "#2563EB")
+p_eski = profil_kutusu(k, "Mevcut şifre")
+p_yeni = profil_kutusu(k, "Yeni şifre")
+p_tekrar = profil_kutusu(k, "Yeni şifre (tekrar)")
+
+def sifremi_degistir():
+    if aktif_rol != "Administrator":
+        return
+    if not sifre_dogru(ROLLER[aktif_rol], p_eski.get()):
+        return messagebox.showerror("Hata", "Mevcut şifre yanlış.")
+    if len(p_yeni.get()) < 4 or p_yeni.get() != p_tekrar.get():
+        return messagebox.showerror("Hata", "Yeni şifre en az 4 karakter olmalı ve iki kutu aynı olmalı.")
+    sifre_yaz(ROLLER[aktif_rol], p_yeni.get())
+    for e in (p_eski, p_yeni, p_tekrar):
+        e.delete(0, "end")
+    messagebox.showinfo("Tamam", "Şifreniz değiştirildi.")
+
+ttk.Button(k, text="Şifreyi Değiştir", style="Ana.TButton", command=sifremi_degistir).pack(fill="x")
+
+yazici_cercevesi, k = profil_karti("🖨  Fiş Yazıcısı", "#0F766E")
+tk.Label(k, text="Yazıcı (boş: Windows varsayılanı)", bg="white").pack(anchor="w")
+p_yazici = ttk.Combobox(k, width=32, state="readonly")
+p_yazici.pack(fill="x", pady=(2, 8))
+tk.Label(k, text="Kağıt genişliği (mm)", bg="white").pack(anchor="w")
+p_kagit = ttk.Combobox(k, values=("30x40", "40x30", "50", "58", "80"), width=8, state="readonly")
+p_kagit.pack(anchor="w", pady=(2, 8))
+
+def yazici_kaydet(*_):
+    with db:
+        db.execute("INSERT OR REPLACE INTO ayar VALUES('yazici',?)", (p_yazici.get(),))
+        db.execute("INSERT OR REPLACE INTO ayar VALUES('kagit',?)", (p_kagit.get(),))
+
+def yazicilari_listele():
+    try:
+        adlar = ps_calistir("[System.Drawing.Printing.PrinterSettings]::InstalledPrinters").splitlines()
+    except (OSError, subprocess.SubprocessError):
+        adlar = []
+    p_yazici.config(values=[""] + [a.strip() for a in adlar if a.strip()])
+
+def deneme_fisi():
+    fis_yazdir({"no": 0, "tarih": bugun(), "ad": "Deneme Müşterisi", "tel": "", "model": "Deneme", "ariza": "",
+                "malzeme": "", "sifre": "1234", "desen": "1-2-3-5-7"})
+
+p_yazici.config(postcommand=yazicilari_listele)
+p_yazici.bind("<<ComboboxSelected>>", yazici_kaydet)
+p_kagit.bind("<<ComboboxSelected>>", yazici_kaydet)
+ttk.Button(k, text="Deneme Fişi Yazdır", command=deneme_fisi).pack(fill="x")
+
+client_sifirla, k = profil_karti("👤  Client Şifresini Sıfırla", "#7C3AED")
+p_client = profil_kutusu(k, "Client için yeni şifre")
+
+def client_sifre_ver():
+    if len(p_client.get()) < 4:
+        return messagebox.showerror("Hata", "Şifre en az 4 karakter olmalı.")
+    sifre_yaz(ROLLER["Client"], p_client.get())
+    p_client.delete(0, "end")
+    messagebox.showinfo("Tamam", "Client şifresi değiştirildi.")
+
+ttk.Button(k, text="Kaydet", command=client_sifre_ver).pack(fill="x")
+
+def rol_uygula(rol):
+    global aktif_rol, son_fis
+    aktif_rol, son_fis = rol, None
+    yonetici = (s_form, s_kayit, s_rapor, s_odeme, s_hakkinda)
+    for sayfa in yonetici if rol == "Client" else (s_client,):
+        defter.hide(sayfa)
+    for sayfa in (s_client,) if rol == "Client" else yonetici:
+        defter.add(sayfa)
+    profil_ad.config(text=f"Giriş yapan: {rol}")
+    gecis_btn.config(text="⇄  Administrator'a Geç" if rol == "Client" else "⇄  Client'a Geç")
+    for e in (p_eski, p_yeni, p_tekrar, p_client):
+        e.delete(0, "end")
+    p_yazici.set(ayar_oku("yazici"))
+    p_kagit.set(ayar_oku("kagit", "30x40"))
+    if rol == "Client":  # şifreleri yalnızca Administrator değiştirir
+        sifre_cercevesi.pack_forget()
+        client_sifirla.pack_forget()
+    else:
+        sifre_cercevesi.pack(side="left", anchor="n", padx=(0, 12), before=yazici_cercevesi)
+        client_sifirla.pack(side="left", anchor="n")
+    temizle()
+    client_temizle()
+    if rol == "Client":
+        defter.select(s_client)
+    else:
+        yenile()
+        bekleyenleri_goster()
+        defter.select(s_kayit if t_bekleyen.get_children() else s_form)
+
+def giris_yap():
+    global aktif_rol
+    aktif_rol = None
+    pencere.withdraw()
+    rol = None
+    if sifreler_var() or sifre_belirle():
+        rol = giris_penceresi()
+    if not rol:
+        return pencere.destroy()
+    rol_uygula(rol)
+    pencere.deiconify()
+    try:
+        pencere.state("zoomed")
+    except tk.TclError:
+        pass
+    (client_giris if rol == "Client" else giris)["ad"].focus_set()
+
+def cikis_yap():
+    oneri_kapat()
+    giris_yap()
+
+def rol_degistir():
+    oneri_kapat()
+    if aktif_rol == "Administrator":
+        rol_uygula("Client")  # yetki azaldığı için şifre sorulmaz
+    else:
+        rol = giris_penceresi("Administrator")
+        if not rol:
+            return
+        rol_uygula(rol)
+    (client_giris if aktif_rol == "Client" else giris)["ad"].focus_set()
+
+ttk.Button(baslik_cubugu, text="⏻  Çıkış Yap", command=cikis_yap, cursor="hand2").pack(side="right")
+gecis_btn = ttk.Button(baslik_cubugu, style="Ana.TButton", command=rol_degistir, cursor="hand2")
+gecis_btn.pack(side="right", padx=8)
+
+oneri_bagla(client_giris["model"], client_kaydet)
+
+# ---------- BULUT EŞİTLEME ----------
+BULUT_URL = "https://vaakufxfaxpjjfvikdpy.supabase.co"
+BULUT_ANAHTAR = "sb_publishable_iv1xhxQYk4pTK_M3Gg1ZsQ_iHpS9HRH"
+BULUT_DOSYASI = os.path.join(AYAR_KLASORU, "bulut.key")
+SUTUNLAR = {"kayit": "tarih,ad,tel,model,ariza,malzeme,usd,kur,fiyat,yuzde,maliyet,kar,nezar,murat".split(","),
+            "odeme": "tarih,tutar,aciklama".split(",")}
+METIN = {"tarih", "ad", "tel", "model", "ariza", "malzeme", "aciklama"}
+oturum = {"jeton": None, "son": 0, "bilgi": ""}
+
+def giris_bilgisi():
+    return oturum["bilgi"] or oku(BULUT_DOSYASI)
+esit_sonuc = queue.Queue()
+
+def esitleme_hazirla(vt):
+    vt.executescript("""CREATE TABLE IF NOT EXISTS kuyruk(t TEXT, id INTEGER, n INTEGER, PRIMARY KEY(t, id));
+CREATE TABLE IF NOT EXISTS bayrak(x INTEGER);""")
+    for t in SUTUNLAR:
+        kosul = "WHEN NOT EXISTS(SELECT 1 FROM bayrak)"
+        vt.executescript(f"""
+CREATE TRIGGER IF NOT EXISTS {t}_ekle AFTER INSERT ON {t} {kosul} BEGIN
+ UPDATE {t} SET id = -(abs(random() % 1000000000000) + 1) WHERE id = NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS {t}_yeni AFTER UPDATE OF id ON {t} {kosul} AND NEW.id < 0 BEGIN
+ INSERT OR REPLACE INTO kuyruk VALUES('{t}', NEW.id, random()); END;
+CREATE TRIGGER IF NOT EXISTS {t}_degis AFTER UPDATE ON {t} {kosul} AND NEW.id = OLD.id BEGIN
+ INSERT OR REPLACE INTO kuyruk VALUES('{t}', NEW.id, random()); END;
+CREATE TRIGGER IF NOT EXISTS {t}_sil AFTER DELETE ON {t} {kosul} BEGIN
+ INSERT OR REPLACE INTO kuyruk VALUES('{t}', OLD.id, random()); END;""")
+
+def istek(yontem, yol, veri=None):
+    basliklar = {"apikey": BULUT_ANAHTAR, "Content-Type": "application/json", "Prefer": "return=representation"}
+    if oturum["jeton"]:
+        basliklar["Authorization"] = "Bearer " + oturum["jeton"]
+    r = urllib.request.Request(BULUT_URL + yol, method=yontem, headers=basliklar,
+                               data=None if veri is None else json.dumps(veri).encode())
+    with urllib.request.urlopen(r, timeout=30) as c:
+        return json.loads(c.read() or "null")
+
+def bulut_giris():
+    if time.time() < oturum["son"]:
+        return
+    bilgi = giris_bilgisi().split("\n", 1)
+    if len(bilgi) != 2:
+        raise RuntimeError("Hakkında sekmesinden çevrimiçi giriş yapın.")
+    oturum["jeton"] = None
+    c = istek("POST", "/auth/v1/token?grant_type=password", {"email": bilgi[0], "password": bilgi[1]})
+    oturum.update(jeton=c["access_token"], son=time.time() + 3000)
+
+def hepsini_al(t):
+    tum = []
+    while True:
+        d = istek("GET", f"/rest/v1/{t}?select=*&order=id&limit=1000&offset={len(tum)}")
+        tum += d
+        if len(d) < 1000:
+            return tum
+
+def bulut_esitle(yol):
+    """Önce yerel değişiklikleri gönderir, sonra buluttaki veriyi indirir. Değişiklik olduysa True."""
+    bulut_giris()
+    vt = sqlite3.connect(yol, timeout=30)
+    try:
+        esitleme_hazirla(vt)
+        if not vt.execute("PRAGMA user_version").fetchone()[0]:
+            for t in SUTUNLAR:
+                yerel = vt.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                uzak = len(hepsini_al(t))
+                if yerel > uzak:
+                    raise RuntimeError(f"İlk eşitleme durduruldu: bilgisayarda {yerel}, internette {uzak} "
+                                       f"{t} var. Önce güncel musteri.db dosyasını web sitesinden aktarın.")
+            vt.execute("PRAGMA user_version = 1")
+            vt.execute("DELETE FROM kuyruk")
+            vt.commit()
+        degisti = False
+        for t, kid, n in vt.execute("SELECT t, id, n FROM kuyruk").fetchall():
+            alanlar = SUTUNLAR[t]
+            r = vt.execute(f"SELECT {','.join(alanlar)} FROM {t} WHERE id=?", (kid,)).fetchone()
+            yeni_id = None
+            if kid < 0 and r:
+                yeni_id = istek("POST", f"/rest/v1/{t}", dict(zip(alanlar, r)))[0]["id"]
+            elif kid > 0 and r:
+                if not istek("PATCH", f"/rest/v1/{t}?id=eq.{kid}", dict(zip(alanlar, r))):
+                    degisti = True  # başka cihazda silinmiş
+            elif kid > 0:
+                istek("DELETE", f"/rest/v1/{t}?id=eq.{kid}")
+            with vt:
+                vt.execute("INSERT INTO bayrak VALUES(1)")
+                if yeni_id:
+                    vt.execute(f"DELETE FROM {t} WHERE id=?", (yeni_id,))
+                    vt.execute(f"UPDATE {t} SET id=? WHERE id=?", (yeni_id, kid))
+                    vt.execute("UPDATE kuyruk SET id=? WHERE t=? AND id=? AND n<>?", (yeni_id, t, kid, n))
+                    degisti = True
+                vt.execute("DELETE FROM kuyruk WHERE t=? AND id=? AND n=?", (t, kid, n))
+                vt.execute("DELETE FROM bayrak")
+        for t, alanlar in SUTUNLAR.items():
+            uzak = {r["id"]: tuple(r[a] if r[a] is not None else ("" if a in METIN else 0) for a in alanlar)
+                    for r in hepsini_al(t)}
+            with vt:
+                vt.execute("BEGIN IMMEDIATE")
+                bekleyen = {r[0] for r in vt.execute("SELECT id FROM kuyruk WHERE t=?", (t,))}
+                yerel = {r[0]: r[1:] for r in vt.execute(f"SELECT id,{','.join(alanlar)} FROM {t}")}
+                if not uzak and any(i > 0 for i in yerel):
+                    raise RuntimeError("İnternetteki veri boş görünüyor; yerel veriler korunuyor.")
+                vt.execute("INSERT INTO bayrak VALUES(1)")
+                for i in set(yerel) - set(uzak) - bekleyen:
+                    if i > 0:
+                        vt.execute(f"DELETE FROM {t} WHERE id=?", (i,))
+                        degisti = True
+                for i, r in uzak.items():
+                    if i not in bekleyen and yerel.get(i) != r:
+                        if i in yerel:
+                            vt.execute(f"UPDATE {t} SET {','.join(a + '=?' for a in alanlar)} WHERE id=?", (*r, i))
+                        else:
+                            vt.execute(f"INSERT INTO {t}(id,{','.join(alanlar)}) "
+                                       f"VALUES({','.join('?' * (len(alanlar) + 1))})", (i, *r))
+                        degisti = True
+                vt.execute("DELETE FROM bayrak")
+        return degisti
+    finally:
+        vt.close()
+
+esit_durum = {"calisiyor": False, "son": 0, "yenile": False}
+
+def esit_is():
+    try:
+        esit_sonuc.put((bulut_esitle(os.path.join(KLASOR, "musteri.db")), f"Eşitlendi {datetime.now():%H:%M}"))
+    except Exception as hata:
+        esit_sonuc.put((True, f"Eşitlenemedi: {hata}"))
+
+def esit_baslat():
+    if not esit_durum["calisiyor"] and not duzenlenen and giris_bilgisi():
+        esit_durum.update(calisiyor=True, son=time.time())
+        threading.Thread(target=esit_is, daemon=True).start()
+
+def esit_izle():
+    while not esit_sonuc.empty():
+        degisti, metin = esit_sonuc.get()
+        esit_durum["calisiyor"] = False
+        esit_durum["yenile"] |= degisti
+        esit_etiket.config(text=metin[:110])
+    if esit_durum["yenile"] and not duzenlenen:
+        esit_durum["yenile"] = False
+        yenile()
+    gecen = time.time() - esit_durum["son"]
+    if gecen > 60 or (gecen > 10 and db.execute("SELECT 1 FROM kuyruk").fetchone()):
+        esit_baslat()
+    pencere.after(2000, esit_izle)
+
+def bulut_kaydet():
+    if bulut_eposta.get().strip() and bulut_sifre.get():
+        oturum["bilgi"] = bulut_eposta.get().strip() + "\n" + bulut_sifre.get()
+        if beni_hatirla.get():
+            yaz_dosya(BULUT_DOSYASI, oturum["bilgi"])
+        elif os.path.exists(BULUT_DOSYASI):
+            os.remove(BULUT_DOSYASI)
+        oturum["son"] = 0
+        yedek_al()
+        esit_baslat()
+
+esit_etiket = tk.Label(baslik_cubugu, bg="white", fg="#475569", text="Çevrimiçi giriş yapılmadı")
+esit_etiket.pack(side="right", padx=10)
+k = bolum("Çevrimiçi Eşitleme (web sitesiyle ortak veriler)")
+k.pack_configure(before=s_hakkinda.winfo_children()[0])
+s_satir = ttk.Frame(k)
+s_satir.pack(anchor="w")
+ttk.Label(s_satir, text="E-posta:").pack(side="left")
+bulut_eposta = ttk.Entry(s_satir, width=30)
+bulut_eposta.insert(0, ALICI)
+bulut_eposta.pack(side="left", padx=5)
+ttk.Label(s_satir, text="Site şifresi:").pack(side="left")
+bulut_sifre = ttk.Entry(s_satir, show="*", width=20)
+bulut_sifre.pack(side="left", padx=5)
+ttk.Button(s_satir, text="Giriş Yap ve Eşitle", style="Ana.TButton", command=bulut_kaydet).pack(side="left")
+beni_hatirla = tk.BooleanVar(value=True)
+ttk.Checkbutton(k, text="Beni hatırla", variable=beni_hatirla).pack(anchor="w", pady=(6, 0))
+kayitli = oku(BULUT_DOSYASI).split("\n", 1)
+if len(kayitli) == 2:
+    bulut_eposta.delete(0, "end")
+    bulut_eposta.insert(0, kayitli[0])
+    bulut_sifre.insert(0, kayitli[1])
+    esit_etiket.config(text="Eşitleniyor...")
+esitleme_hazirla(db)
+esit_izle()
+
+bekleyen_izle()
+pencere.after(0, giris_yap)
 pencere.mainloop()
