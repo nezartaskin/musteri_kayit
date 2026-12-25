@@ -16,14 +16,17 @@ td,th{border:1px solid #cbd5e1;padding:6px;white-space:nowrap;text-align:left}th
 .n{color:#1d4ed8;font-weight:700}.m{color:#047857;font-weight:700}
 .karo{color:#fff;border-radius:10px;padding:12px;font-size:20px;font-weight:700}.karo small{display:block;font-size:13px}
 #pasta{width:200px;height:200px;border-radius:50%;margin:12px auto}
-.cek{width:1060px}.cek .t{overflow:visible}
+.cek{position:absolute;left:0;top:0;z-index:-1;width:max-content;min-width:1000px;padding:12px;background:#fff}.cek .t{overflow:visible}.cek .k{max-width:none}
+tbody tr:nth-child(even){background:#f1f5f9}.grup td{background:#dbeafe;font-weight:700}
+button{border-radius:999px}nav button{border-radius:0}.gizli,#fis{display:none}
+@media print{body>*{display:none!important}body>#fis{display:block!important;font-size:12px;color:#000;background:#fff;text-align:center}@page{margin:0}}
 </style></head><body>
 <header>Doctor Mobile Kayıt</header>
 <div id="giris" style="max-width:340px;margin:30px auto" class="k">
 <label>E-posta<input id="eposta" type="email"></label><label>Şifre<input id="sifre" type="password"></label>
 <p><button class="ana" id="girbtn">Giriş yap</button></p></div>
 <div id="uyg" hidden>
-<nav><button data-s="yeni" class="on">Yeni kayıt</button><button data-s="liste">Kayıtlar</button><button data-s="rapor">Raporlar</button><button data-s="odeme">Ödemeler</button></nav>
+<nav><button data-s="yeni" class="on">Yeni kayıt</button><button data-s="liste">Kayıtlar</button><button data-s="rapor">Raporlar</button><button data-s="odeme">Ödemeler</button><button data-s="profil">Profilim</button></nav>
 <main>
 <section id="yeni" class="on"><form id="form">
 <div class="k"><h3>Müşteri bilgileri</h3><div class="g">
@@ -34,9 +37,9 @@ td,th{border:1px solid #cbd5e1;padding:6px;white-space:nowrap;text-align:left}th
 <div class="k"><h3>Ücret bilgileri</h3><div class="g">
 <label>Dolar fiyatı<input name="usd" inputmode="decimal"></label><label>Dolar kuru<input name="kur" inputmode="decimal"></label>
 <label>Müşteri fiyatı<input name="fiyat" inputmode="decimal" required></label><label>Nezar yüzdesi<input name="yuzde" inputmode="decimal" value="50"></label></div></div>
-<button class="ana">Müşteri kaydet</button> <button type="button" id="kopya" hidden>Ekstra kopya oluştur</button> <button type="button" id="temizle">Temizle</button>
+<div class="k"><h3>Cihaz kilidi</h3><label>Cihaz şifresi<input name="sifre" autocomplete="off"></label><input name="desen" class="gizli"><svg viewBox="0 0 180 180" width="180" style="display:block;margin:8px auto;touch-action:none;background:#f1f5f9"></svg><button type="button" class="dsil">Deseni temizle</button></div><button class="ana">Müşteri kaydet</button> <button type="button" id="kopya" hidden>Ekstra kopya oluştur</button> <button type="button" id="temizle">Temizle</button>
 </form><datalist id="modeller"></datalist></section>
-<section id="liste"><input id="ara" placeholder="Ad, telefon veya model ara"><div class="k t" id="kayitlar"></div></section>
+<section id="liste"><div class="k t" id="bekleyen"></div><input id="ara" placeholder="Ad, telefon veya model ara"><p><button onclick="cek('#kayitlar','pdf')">PDF paylaş</button> <button onclick="cek('#kayitlar','png')">Ekran görüntüsü paylaş</button></p><div class="k t" id="kayitlar"></div></section>
 <section id="rapor"><div class="k"><div class="g"><label>Rapor türü<select id="tur"><option value="hafta">Haftalık</option><option value="ay" selected>Aylık</option><option value="yil">Yıllık</option><option value="2">2 Yıllık karşılaştırma</option></select></label></div>
 <div class="g" id="aralik"><label>Başlangıç<input type="date" id="bas"></label><label>Bitiş<input type="date" id="bit"></label></div>
 <div class="g" id="kiyas" hidden><label>1. yıl<input type="number" id="y1"></label><label>2. yıl<input type="number" id="y2"></label><label>Karşılaştır<select id="ktur"><option value="ay">Aylık</option><option value="hafta">Haftalık</option><option value="yil">Yıllık</option></select></label></div>
@@ -45,8 +48,11 @@ td,th{border:1px solid #cbd5e1;padding:6px;white-space:nowrap;text-align:left}th
 <form id="oform" class="k g"><input name="tarih" type="date" required><input name="tutar" inputmode="decimal" placeholder="Tutar (TL)" required><input name="aciklama" placeholder="Açıklama"><button class="ana">Ödeme ekle</button></form>
 <p><button onclick="cek('#odemeler','pdf')">PDF paylaş</button> <button onclick="cek('#odemeler','png')">Ekran görüntüsü paylaş</button></p><div id="odemeler"></div>
 <details class="k"><summary>Eski verileri aktar (bir kez)</summary><p>Bilgisayardaki güncel musteri.db dosyasını seçin.</p><input type="file" id="db" accept=".db"></details></section>
-</main>
+<section id="client"><form id="cform"><div class="k"><h3>Yeni müşteri kaydı</h3><div class="g"><label>Tarih<input name="tarih" type="date" required></label><label>Müşteri adı<input name="ad" required></label><label>Telefon<input name="tel" inputmode="numeric"></label><label>Cihaz modeli<input name="model" list="modeller"></label><label>Cihaz arızası<input name="ariza"></label><label>Malzeme<input name="malzeme"></label></div></div><div class="k"><h3>Cihaz kilidi</h3><label>Cihaz şifresi<input name="sifre" autocomplete="off"></label><input name="desen" class="gizli"><svg viewBox="0 0 180 180" width="180" style="display:block;margin:8px auto;touch-action:none;background:#f1f5f9"></svg><button type="button" class="dsil">Deseni temizle</button></div><button class="ana">Kaydet, onaya gönder ve fiş yazdır</button> <button type="button" id="tekrar">Son fişi tekrar yazdır</button></form></section>
+<section id="profil"><div class="k"><h3>Şifremi değiştir</h3><label>Yeni şifre<input type="password" id="yeni1"></label><label>Yeni şifre (tekrar)<input type="password" id="yeni2"></label><p><button id="sdegis">Şifreyi değiştir</button></p></div></section>
+<div class="k">Fiş kağıdı <select id="kagit" style="width:auto"><option value="50">50 mm (Phomemo M110)</option><option value="58">58 mm</option><option value="80">80 mm</option></select> <button id="cikis">Çıkış yap</button></div></main>
 <div id="paylas" class="k" hidden style="position:fixed;bottom:8px;left:8px;right:8px;border:3px solid #f07800;z-index:9"><b id="dosyaadi"></b> hazır<p><button class="ana" id="wp">WhatsApp ile paylaş</button> <button id="indir">İndir</button> <button class="sil" id="kapat">Kapat</button></p></div></div>
+<div id="fis"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
@@ -82,7 +88,7 @@ async function yukle() {
   listele(); raporla(); odemeler();
 }
 async function temizle() {
-  const y = F.yuzde.value; F.reset(); duzen = null; $("#kopya").hidden = true;
+  const y = F.yuzde.value; F.reset(); duzen = onaylanan = null; F.desen.value = ""; F.ciz(); $("#kopya").hidden = true;
   F.tarih.value = bugun(); F.yuzde.value = y || 50; F.tel.value = "+90 5";
   const a = hata(await sb.from("ayar").select("deger").eq("anahtar", "kur"));
   F.kur.value = a[0]?.deger ?? "";
@@ -105,7 +111,8 @@ async function kaydet(id) {
   const dugme = [...F.querySelectorAll("button")]; dugme.forEach(b => b.disabled = true);
   try {
     hata(id ? await sb.from("kayit").update(v).eq("id", id) : await sb.from("kayit").insert(v));
-    await temizle(); await yukle(); alert("Kayıt yapıldı.");
+    if (onaylanan) hata(await sb.from("bekleyen").delete().eq("id", onaylanan));
+    await temizle(); await yukle(); await bekleyenler(); alert("Kayıt yapıldı.");
   } finally { dugme.forEach(b => b.disabled = false); }
 }
 F.onsubmit = e => { e.preventDefault(); kaydet(duzen); };
@@ -115,9 +122,9 @@ $("#temizle").onclick = temizle;
 function listele() {
   const q = $("#ara").value.toLocaleLowerCase("tr");
   const s = K.filter(k => `${k.ad} ${k.tel} ${k.model}`.toLocaleLowerCase("tr").includes(q)).slice(0, 200);
-  $("#kayitlar").innerHTML = tablo(["", "Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Malzeme", "Fiyat", "Maliyet", "Nezar", "Murat"],
+  $("#kayitlar").innerHTML = tablo(["", "Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Malzeme", "Şifre", "Desen", "Fiyat", "Maliyet", "Nezar", "Murat"],
     s.map(k => `<tr><td><button onclick="duzenle(${+k.id})">Düzenle</button> <button class="sil" onclick="sil('kayit',${+k.id})">Sil</button></td>` +
-      [k.tarih, k.ad, k.tel, k.model, k.ariza, k.malzeme].map(x => `<td>${esc(x)}</td>`).join("") +
+      [k.tarih, k.ad, k.tel, k.model, k.ariza, k.malzeme, k.sifre, k.desen].map(x => `<td>${esc(x)}</td>`).join("") +
       `<td>${tl(k.fiyat)}</td><td>${tl(k.maliyet)}</td><td class="n">${tl(k.nezar)}</td><td class="m">${tl(k.murat)}</td></tr>`)) +
     "<p>En fazla 200 kayıt gösterilir; eskileri aramayla bulun.</p>";
 }
@@ -125,7 +132,7 @@ $("#ara").oninput = listele;
 function duzenle(id) {
   const k = K.find(x => x.id === id); duzen = id;
   for (const e of F.elements) if (e.name) e.value = ["usd", "kur", "fiyat", "yuzde"].includes(e.name) ? String(k[e.name]).replace(".", ",") : k[e.name] ?? "";
-  $("#kopya").hidden = false; ac("yeni");
+  onaylanan = null; F.ciz(); $("#kopya").hidden = false; ac("yeni");
 }
 async function sil(t, id) { if (confirm("Silinsin mi?")) { hata(await sb.from(t).delete().eq("id", id)); if (duzen === id) await temizle(); await yukle(); } }
 
@@ -161,7 +168,7 @@ function raporla() {
     h += Object.keys(yillar).sort().reverse().map(y => {
       if (tur === "yil") return `<div class="k t">${tablo(BAS, [`<tr><td>${y}</td>${hucre(yillar[y])}</tr>`])}</div>`;
       const g = grupla(yillar[y], k => tur === "ay" ? AY[+k.tarih.slice(5, 7) - 1] : hafta(k.tarih).ad);
-      return `<details class="k"><summary><b>${y} Dönemi: ${tl(topla(yillar[y])[0])}</b></summary><div class="t">${tablo(BAS, Object.entries(g).map(([ad, s]) => `<tr><td>${ad}</td>${hucre(s)}</tr>`))}</div></details>`;
+      return `<details class="k" open><summary><b>${y} Dönemi: ${tl(topla(yillar[y])[0])}</b></summary><div class="t">${tablo(BAS, Object.entries(g).map(([ad, s]) => `<tr><td>${ad}</td>${hucre(s)}</tr>`))}</div></details>`;
     }).join("");
   } else {
     const ys = [+$("#y1").value, +$("#y2").value], t = $("#ktur").value;
@@ -197,35 +204,74 @@ function indir() {
   const a = document.createElement("a"); a.href = URL.createObjectURL(hazir); a.download = hazir.name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
-$("#indir").onclick = indir;
+$("#indir").onclick = () => hazir && indir();
 $("#kapat").onclick = () => $("#paylas").hidden = true;
 $("#wp").onclick = async () => {
+  if (!hazir) return;
   if (navigator.canShare?.({files: [hazir]})) {
     try { await navigator.share({files: [hazir]}); return; } catch (e) { if (e.name === "AbortError") return; }
   }
   window.open("https://wa.me/", "_blank"); indir();
   alert("Dosya indirildi. WhatsApp'ta kişiyi seçip ataç simgesinden bu dosyayı ekleyin.");
 };
-async function cek(id, tur) {
-  const el = $(id); el.classList.add("cek");
+// Ekrandan bağımsız bir kopya üzerinden çeker: kaydırılan ve kapalı kalan her şey dahil olur
+const kayitSuz = () => { const q = $("#ara").value.toLocaleLowerCase("tr"); return K.filter(k => `${k.ad} ${k.tel} ${k.model}`.toLocaleLowerCase("tr").includes(q)); };
+function kayitSayfalari(l) {
+  const sayfalar = [];
+  for (let i = 0; i < l.length || !i; i += 50) {
+    const d = document.createElement("div");
+    d.innerHTML = `<h3>Müşteri kayıtları (${l.length}) - sayfa ${i / 50 + 1}</h3>` + tablo(["Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Malzeme", "Fiyat", "Maliyet", "Nezar", "Murat"],
+      l.slice(i, i + 50).map(k => "<tr>" + [k.tarih, k.ad, k.tel, k.model, k.ariza, k.malzeme].map(x => `<td>${esc(x)}</td>`).join("") +
+        `<td>${tl(k.fiyat)}</td><td>${tl(k.maliyet)}</td><td class="n">${tl(k.nezar)}</td><td class="m">${tl(k.murat)}</td></tr>`));
+    sayfalar.push(d);
+  }
+  return sayfalar;
+}
+async function resimle(kaynak) {
+  const el = kaynak.cloneNode(true);
+  el.className = "cek";
+  el.querySelectorAll("details").forEach(d => d.open = true);
+  el.querySelectorAll("button").forEach(b => b.closest("td")?.remove());
+  el.querySelectorAll("th").forEach(h => { if (!h.textContent) h.remove(); });
+  const asil = kaynak.querySelectorAll("canvas");
+  el.querySelectorAll("canvas").forEach((c, i) => c.getContext("2d").drawImage(asil[i], 0, 0));
+  document.body.append(el);
   try {
-    const c = await html2canvas(el, {scale: 1.5, backgroundColor: "#eef1f6", windowWidth: 1100});
+    const w = el.scrollWidth, h = el.scrollHeight, olcek = Math.min(1.5, 16000 / h, 16000 / w);
+    return await html2canvas(el, {scale: olcek, backgroundColor: "#fff", width: w, height: h, windowWidth: w + 40, windowHeight: h + 40, scrollX: 0, scrollY: 0});
+  } finally { el.remove(); }
+}
+async function cek(id, tur) {
+  try {
+    let parcalar = [$(id)];
+    if (id === "#kayitlar") {
+      const l = kayitSuz();
+      if (tur === "png" && l.length > 200) return alert(`${l.length} kayıt tek resme sığmaz. PDF paylaş'ı kullanın veya aramayla daraltın.`);
+      parcalar = kayitSayfalari(l);
+      if (tur === "png") { const tek = document.createElement("div"); tek.append(...parcalar); parcalar = [tek]; }
+    }
+    $("#dosyaadi").textContent = "Hazırlanıyor..."; $("#paylas").hidden = false; hazir = null;
     const ad = `${id.slice(1)}_${bugun()}.${tur}`;
-    if (tur === "png") c.toBlob(b => sun(b, ad), "image/png");
+    if (tur === "png") (await resimle(parcalar[0])).toBlob(b => b ? sun(b, ad) : alert("Resim çok büyük, PDF kullanın."), "image/png");
     else {
-      const pdf = new jspdf.jsPDF({unit: "px", format: [c.width, c.height], orientation: c.width > c.height ? "l" : "p"});
-      pdf.addImage(c.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, c.width, c.height);
+      let pdf;
+      for (const [i, p] of parcalar.entries()) {
+        $("#dosyaadi").textContent = `Hazırlanıyor ${i + 1}/${parcalar.length}`;
+        const c = await resimle(p), boyut = [c.width, c.height], yon = c.width > c.height ? "l" : "p";
+        if (!pdf) pdf = new jspdf.jsPDF({unit: "px", format: boyut, orientation: yon, hotfixes: ["px_scaling"]});
+        else pdf.addPage(boyut, yon);
+        pdf.addImage(c.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, c.width, c.height);
+      }
       sun(pdf.output("blob"), ad);
     }
-  } catch (e) { alert("Oluşturulamadı: " + e.message); }
-  finally { el.classList.remove("cek"); }
+  } catch (e) { $("#paylas").hidden = true; alert("Oluşturulamadı: " + e.message); }
 }
 let sqlHazir;
 const sqlYukle = () => sqlHazir ??= initSqlJs({locateFile: f => "https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/" + f});
 async function yedek() {
   await yukle();
   const db = new (await sqlYukle()).Database();
-  for (const [t, veri, alan] of [["kayit", K, "id,tarih,ad,tel,model,ariza,malzeme,usd,kur,fiyat,yuzde,maliyet,kar,nezar,murat"], ["odeme", O, "id,tarih,tutar,aciklama"]]) {
+  for (const [t, veri, alan] of [["kayit", K, "id,tarih,ad,tel,model,ariza,malzeme,usd,kur,fiyat,yuzde,maliyet,kar,nezar,murat,sifre,desen"], ["odeme", O, "id,tarih,tutar,aciklama"]]) {
     const a = alan.split(",");
     db.run(`CREATE TABLE ${t}(id INTEGER PRIMARY KEY, ${a.slice(1).join(",")})`);
     const st = db.prepare(`INSERT INTO ${t} VALUES(${a.map(() => "?")})`);
@@ -239,8 +285,10 @@ function odemeler() {
   $("#kutular").innerHTML = [["Nezar'ın payı", pay, "#1d4ed8"], ["Murat'ın ödediği", od, "#047857"], ["Kalan ödeme", pay - od, "#b91c1c"]]
     .map(([a, v, r]) => `<div class="karo" style="background:${r}"><small>${a}</small>${tl(v)}</div>`).join("");
   const ay = {}; O.forEach(o => (ay[o.tarih.slice(0, 7)] ??= []).push(o));
-  $("#odemeler").innerHTML = Object.entries(ay).map(([a, l]) => `<details class="k t"><summary><b>${a.slice(5)}.${a.slice(0, 4)}: ${tl(l.reduce((t, o) => t + Number(o.tutar), 0))}</b></summary>` +
-    tablo(["Tarih", "Tutar", "Açıklama", ""], l.map(o => `<tr><td>${o.tarih}</td><td>${tl(o.tutar)}</td><td>${esc(o.aciklama)}</td><td><button class="sil" onclick="sil('odeme',${+o.id})">Sil</button></td></tr>`)) + "</details>").join("");
+  $("#odemeler").innerHTML = `<div class="k t"><h3>Ödemeler (toplam ${tl(od)}, kalan ${tl(pay - od)})</h3>` +
+    tablo(["Tarih", "Tutar", "Açıklama", ""], Object.entries(ay).flatMap(([a, l]) => [
+      `<tr class="grup"><td>${AY[a.slice(5) - 1]} ${a.slice(0, 4)}</td><td>${tl(l.reduce((t, o) => t + Number(o.tutar), 0))}</td><td>${l.length} ödeme</td><td></td></tr>`,
+      ...l.map(o => `<tr><td>${o.tarih}</td><td>${tl(o.tutar)}</td><td>${esc(o.aciklama)}</td><td><button class="sil" onclick="sil('odeme',${+o.id})">Sil</button></td></tr>`)])) + "</div>";
 }
 $("#oform").onsubmit = async e => {
   e.preventDefault(); const f = e.target, tutar = sayi(f.tutar.value);
@@ -263,9 +311,97 @@ $("#db").onchange = async e => {
   }
   await yukle(); alert(`Aktarıldı: ${K.length} kayıt, ${O.length} ödeme.`);
 };
+// ---- cihaz deseni ----
+const nokta = n => [n % 3 * 60 + 30, Math.floor(n / 3) * 60 + 30];
+function desenSvg(yol) {
+  const c = yol.slice(1).map((n, i) => `<line x1="${nokta(yol[i])[0]}" y1="${nokta(yol[i])[1]}" x2="${nokta(n)[0]}" y2="${nokta(n)[1]}" stroke="#2563eb" stroke-width="4"/>`).join("");
+  return c + [...Array(9).keys()].map(n => { const [x, y] = nokta(n), s = yol.indexOf(n);
+    return `<circle cx="${x}" cy="${y}" r="13" fill="${s === 0 ? "#16a34a" : s > 0 ? "#2563eb" : "#94a3b8"}"/>` +
+      (s >= 0 ? `<text x="${x}" y="${y + 4}" text-anchor="middle" font-size="11" fill="#fff">${s + 1}</text>` : ""); }).join("");
+}
+const coz = m => (m || "").split("-").filter(Boolean).map(n => n - 1);
+function desenKur(form) {
+  const svg = form.querySelector("svg"), sifre = form.sifre, desen = form.desen;
+  const ciz = () => svg.innerHTML = desenSvg(coz(desen.value));
+  const dokun = e => {
+    const r = svg.getBoundingClientRect(), x = (e.clientX - r.left) * 180 / r.width, y = (e.clientY - r.top) * 180 / r.height;
+    const n = [...Array(9).keys()].find(n => Math.hypot(x - nokta(n)[0], y - nokta(n)[1]) < 23), yol = coz(desen.value);
+    if (n === undefined || yol.includes(n)) return;
+    if (yol.length) {
+      const s = Math.floor(yol.at(-1) / 3) + Math.floor(n / 3), t = yol.at(-1) % 3 + n % 3, orta = s / 2 * 3 + t / 2;
+      if (s % 2 === 0 && t % 2 === 0 && !yol.includes(orta)) yol.push(orta);
+    }
+    yol.push(n); desen.value = yol.map(i => i + 1).join("-"); sifre.value = desen.value.replace(/-/g, ""); ciz();
+  };
+  svg.onpointerdown = e => { svg.setPointerCapture(e.pointerId); dokun(e); };
+  svg.onpointermove = e => { if (e.buttons) dokun(e); };
+  sifre.oninput = () => { const m = sifre.value; desen.value = /^[1-9]+$/.test(m) && new Set(m).size === m.length ? [...m].join("-") : ""; ciz(); };
+  form.querySelector(".dsil").onclick = () => { desen.value = sifre.value = ""; ciz(); };
+  form.ciz = ciz; ciz();
+}
+// ---- client kaydı, fiş, onay ----
+const C = $("#cform");
+let B = [], onaylanan = null, sonFis = null, rol = null;
+function telBicim(e) {
+  let d = e.value.startsWith("+90 5") ? e.value.slice(5).replace(/\D/g, "") : e.value.replace(/\D/g, "").replace(/^(90|0)?5/, "");
+  d = d.slice(0, 9);
+  e.value = ["+90 5" + d.slice(0, 2), d.slice(2, 5), d.slice(5, 7), d.slice(7)].filter(Boolean).join(" ");
+}
+function cTemizle() { C.reset(); C.desen.value = ""; C.ciz(); C.tarih.value = bugun(); C.tel.value = "+90 5"; }
+C.tel.oninput = () => telBicim(C.tel);
+function yazdir() {
+  if (!sonFis) return alert("Henüz kayıt yapılmadı.");
+  const k = sonFis, mm = $("#kagit").value;
+  $("#fis").style.width = mm === "80" ? "72mm" : "48mm";
+  $("#fis").innerHTML = `<h2>DOCTOR MOBILE</h2><p>Teslim Fişi<br>Fiş No: ${+k.id}<br>${esc(k.tarih)}</p><hr>` +
+    [["Müşteri", k.ad], ["Telefon", k.tel], ["Model", k.model], ["Arıza", k.ariza], ["Malzeme", k.malzeme], ["Cihaz Şifresi", k.sifre]]
+      .filter(x => x[1]).map(([a, v]) => `<div><b>${a}:</b> ${esc(v)}</div>`).join("") +
+    (k.desen ? `<hr><b>Ekran Deseni</b><svg viewBox="0 0 180 180" width="160">${desenSvg(coz(k.desen))}</svg>` : "") + "<hr><p><br>İmza: ____________</p>";
+  window.print();
+}
+C.onsubmit = async e => {
+  e.preventDefault();
+  const v = Object.fromEntries(new FormData(C));
+  if (v.tel === "+90 5") v.tel = ""; else if (v.tel.length !== 17) return alert("Telefon numarası eksik.");
+  const d = C.querySelector(".ana"); d.disabled = true;
+  try { sonFis = hata(await sb.from("bekleyen").insert(v).select())[0]; cTemizle(); yazdir(); }
+  finally { d.disabled = false; }
+};
+$("#tekrar").onclick = yazdir;
+$("#kagit").value = localStorage.getItem("kagit") || "50";
+$("#kagit").onchange = () => localStorage.setItem("kagit", $("#kagit").value);
+async function bekleyenler() {
+  B = hata(await sb.from("bekleyen").select("*").order("id"));
+  $("#bekleyen").innerHTML = `<h3>Bekleyen kayıtlar (${B.length})</h3>` + tablo(["", "Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Şifre"],
+    B.map(b => `<tr><td><button class="ana" onclick="onayla(${+b.id})">Onayla</button> <button class="sil" onclick="reddet(${+b.id})">Reddet</button></td>` +
+      [b.tarih, b.ad, b.tel, b.model, b.ariza, b.sifre].map(x => `<td>${esc(x)}</td>`).join("") + "</tr>"));
+  $('[data-s="liste"]').textContent = `Kayıtlar (${B.length} bekliyor)`;
+}
+async function onayla(id) {
+  const b = B.find(x => x.id === id); if (!b) return;
+  await temizle(); onaylanan = id;
+  for (const a of ["tarih", "ad", "tel", "model", "ariza", "malzeme", "sifre", "desen"]) F[a].value = b[a] ?? "";
+  F.tel.value ||= "+90 5"; F.ciz(); ac("yeni"); F.usd.focus();
+}
+async function reddet(id) { if (confirm("Bekleyen kayıt silinsin mi?")) { hata(await sb.from("bekleyen").delete().eq("id", id)); if (onaylanan === id) await temizle(); await bekleyenler(); } }
+$("#sdegis").onclick = async () => {
+  const a = $("#yeni1").value;
+  if (a.length < 8 || a !== $("#yeni2").value) return alert("Şifre en az 8 karakter olmalı ve iki kutu aynı olmalı.");
+  hata(await sb.auth.updateUser({password: a})); $("#yeni1").value = $("#yeni2").value = ""; alert("Şifre değiştirildi.");
+};
+$("#cikis").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+desenKur(F); desenKur(C);
+
 function ac(s) { document.querySelectorAll("section,nav button").forEach(e => e.classList.toggle("on", e.id === s || e.dataset.s === s)); }
 document.querySelectorAll("nav button").forEach(b => b.onclick = async () => { ac(b.dataset.s); if (b.dataset.s !== "yeni") await yukle(); });
-async function basla() { $("#giris").hidden = true; $("#uyg").hidden = false; $("#oform").tarih.value = bugun(); await temizle(); await yukle(); }
+async function basla() {
+  rol = hata(await sb.rpc("rolum"));
+  if (!rol) { await sb.auth.signOut(); return alert("Bu hesabın yetkisi yok."); }
+  $("#giris").hidden = true; $("#uyg").hidden = false; cTemizle();
+  if (rol === "client") { $("nav").hidden = true; return ac("client"); }
+  $("#oform").tarih.value = bugun(); await temizle(); await yukle(); await bekleyenler();
+  setInterval(bekleyenler, 30000);
+}
 $("#girbtn").onclick = async () => { hata(await sb.auth.signInWithPassword({email: $("#eposta").value.trim(), password: $("#sifre").value})); basla(); };
 $("#sifre").onkeydown = e => { if (e.key === "Enter") $("#girbtn").click(); };
 sb.auth.getSession().then(r => { if (r.data.session) basla(); });
