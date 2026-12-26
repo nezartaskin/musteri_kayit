@@ -259,7 +259,21 @@ def baglan():
             return
         if not ayar.get("yenileme"):
             raise RuntimeError("Giriş yapılmadı.")
-        oturum_al(istek("POST", "/auth/v1/token?grant_type=refresh_token", {"refresh_token": ayar["yenileme"]}, sure=8))
+        def yenile_jetonu(jeton):
+            oturum_al(istek("POST", "/auth/v1/token?grant_type=refresh_token", {"refresh_token": jeton}, sure=8))
+        eski = ayar["yenileme"]
+        try:
+            yenile_jetonu(eski)
+        except RuntimeError as hata:
+            if "refresh_token" not in str(hata):
+                raise  # sunucu geçici olarak yanıt vermiyor, oturum korunur
+            diskteki = ayarlari_oku("ayar.json", {}).get("yenileme")
+            if diskteki and diskteki != eski:
+                ayar["yenileme"] = diskteki
+                return yenile_jetonu(diskteki)
+            ayar_yaz(yenileme="")  # jeton geçersiz: yeniden giriş gerekir
+            oturum.update(jeton=None, son=0, bitti=True)
+            raise RuntimeError("Oturum sona erdi, yeniden giriş yapın.")
 
 def gonder(kayit):
     return istek("POST", "/rest/v1/bekleyen", kayit, sure=8)[0]["id"]
@@ -274,6 +288,10 @@ def esitle():
             gonder(kuyruk[0])
             kuyruk.pop(0)
             ayarlari_yaz("kuyruk.json", kuyruk)
+    try:
+        sip_gonder()
+    except RuntimeError:  # siparis.sql henüz çalıştırılmamış: kuyrukta bekler
+        pass
     yeni = {"bekleyen": istek("GET", "/rest/v1/bekleyen?select=*&order=id.desc&limit=1000"),
             "onayli": istek("POST", "/rest/v1/rpc/client_onaylananlar", {})}
     try:
@@ -294,6 +312,21 @@ def esit_dongusu():
         uyandir.clear()
 
 # ---------- PENCERE ----------
+# Program iki kez açılırsa ikisi aynı oturumu kullanıp birbirini düşürür
+import socket
+tek_kopya = socket.socket()
+for deneme in range(10):  # güncellemeden sonra eski program kapanana kadar bekler
+    try:
+        tek_kopya.bind(("127.0.0.1", 47653))
+        break
+    except OSError:
+        time.sleep(0.5)
+else:
+    k = tk.Tk()
+    k.withdraw()
+    messagebox.showinfo("Zaten açık", "Client programı zaten çalışıyor.")
+    sys.exit()
+
 pencere = tk.Tk()
 pencere.title("Müşteri Kayıt - Client")
 pencere.geometry("1200x720")
@@ -931,6 +964,87 @@ def sekme_degisti(_):
     if defter.select() == str(s_liste):
         pin_giris.focus_set()
 
+# ---------- SİPARİŞ FORMU ----------
+sip_kuyruk = ayarlari_oku("siparis_kuyruk.json", [])
+s_siparis = ttk.Frame(defter, padding=(14, 6))
+defter.insert(s_ayar, s_siparis, text="Sipariş Formu")
+sip_form = kart(s_siparis, "🛒  Sipariş Formu", "#EA580C")
+sip_form.columnconfigure(1, weight=1)
+sip = {}
+for n, (a, metin) in enumerate((("tarih", "Tarih"), ("ad", "Müşteri Adı"), ("tel", "Telefon Numarası"),
+        ("model", "Telefon Modeli"), ("urun", "Arızalı Ürün"), ("fiyat", "Müşteri Fiyatı (TL)"),
+        ("kapora", "Kapora (TL)"))):
+    tk.Label(sip_form, text=metin, bg="white", font=("Segoe UI", 11, "bold")).grid(row=n, column=0, sticky="w", padx=8)
+    sip[a] = ttk.Entry(sip_form, font=("Segoe UI", 13))
+    sip[a].grid(row=n, column=1, sticky="ew", padx=8, pady=3)
+sip_kalan = tk.Label(sip_form, bg="white", fg="#DC2626", font=("Segoe UI", 16, "bold"))
+sip_kalan.grid(row=7, column=0, columnspan=2, sticky="e", padx=8, pady=6)
+sip_durum = tk.Label(s_siparis, bg=ZEMIN)
+
+def sip_hesapla(*_):
+    try:
+        fiyat, kapora = sayi(sip["fiyat"].get() or "0"), sayi(sip["kapora"].get() or "0")
+    except ValueError:
+        sip_kalan.config(text="Tutarları kontrol edin")
+        return None
+    sip_kalan.config(text=f"Kalan Bakiye: {tl(fiyat - kapora)}")
+    return fiyat, kapora
+
+def sip_tel(*_):
+    eski = sip["tel"].get()
+    yeni = tel_yaz(eski)
+    if yeni != eski:
+        sip["tel"].delete(0, "end")
+        sip["tel"].insert(0, yeni)
+        sip["tel"].icursor("end")
+
+def sip_temizle():
+    for e in sip.values():
+        e.delete(0, "end")
+    sip["tarih"].insert(0, bugun())
+    sip["tel"].insert(0, TEL_ON)
+    sip_hesapla()
+
+def sip_kaydet(*_):
+    tutar = sip_hesapla()
+    v = {a: e.get().strip() for a, e in sip.items()}
+    try:
+        v["tarih"] = iso(v["tarih"])
+    except ValueError:
+        return messagebox.showerror("Hata", "Tarih GG.AA.YYYY şeklinde olmalı.")
+    if not v["ad"] or not tutar or not 0 <= tutar[1] <= tutar[0] or not tutar[0]:
+        return messagebox.showerror("Hata", "Müşteri adı, fiyat ve kaporayı kontrol edin (kapora fiyatı aşamaz).")
+    if v["tel"] == TEL_ON:
+        v["tel"] = ""
+    elif len(v["tel"]) != 17:
+        return messagebox.showerror("Hata", "Telefon numarası eksik.")
+    v["fiyat"], v["kapora"] = tutar
+    with kilit:
+        sip_kuyruk.append(v)
+        ayarlari_yaz("siparis_kuyruk.json", sip_kuyruk)
+    sip_temizle()
+    uyandir.set()
+    messagebox.showinfo("Sipariş", "Sipariş alındı, Administrator'a gönderiliyor.")
+
+def sip_gonder():
+    with kilit:
+        while sip_kuyruk:
+            istek("POST", "/rest/v1/siparis", sip_kuyruk[0], sure=8)
+            sip_kuyruk.pop(0)
+            ayarlari_yaz("siparis_kuyruk.json", sip_kuyruk)
+
+def sip_izle():
+    sip_durum.config(text=f"Gönderilmeyi bekleyen sipariş: {len(sip_kuyruk)}" if sip_kuyruk else "")
+    pencere.after(1000, sip_izle)
+
+sip["tel"].bind("<KeyRelease>", sip_tel)
+for a in ("fiyat", "kapora"):
+    sip[a].bind("<KeyRelease>", sip_hesapla)
+ttk.Button(s_siparis, text="Siparişi Gönder", command=sip_kaydet, style="Yesil.TButton").pack(fill="x", ipady=3)
+sip_durum.pack(pady=4)
+sip_temizle()
+sip_izle()
+
 # Giriş
 def giris_penceresi():
     d = tk.Toplevel(pencere, bg="white", padx=40, pady=24)
@@ -991,6 +1105,9 @@ ttk.Button(baslik, text="⏻  Çıkış Yap", command=cikis).pack(side="right")
 durum.pack(side="right", padx=12)
 
 def sonuc_izle():
+    if oturum.pop("bitti", False):
+        messagebox.showinfo("Oturum", "Oturum süresi doldu. Client e-posta ve şifresiyle yeniden giriş yapın.")
+        ac()
     degisti = False
     while not sonuclar.empty():
         yeni, metin = sonuclar.get()

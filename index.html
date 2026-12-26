@@ -28,7 +28,7 @@ button{border-radius:999px}nav button{border-radius:0}.gizli,#fis{display:none}
 <label>E-posta<input id="eposta" type="email"></label><label>Şifre<input id="sifre" type="password"></label>
 <p><button class="ana" id="girbtn">Giriş yap</button></p></div>
 <div id="uyg" hidden>
-<nav><button data-s="client" hidden>Müşteri kaydı</button><button data-s="kayitlarim" hidden>Müşteri kayıtları</button><button data-s="yeni" class="on">Yeni kayıt</button><button data-s="liste">Kayıtlar</button><button data-s="rapor">Raporlar</button><button data-s="odeme">Ödemeler</button><button data-s="profil">Profilim</button></nav>
+<nav><button data-s="client" hidden>Müşteri kaydı</button><button data-s="kayitlarim" hidden>Müşteri kayıtları</button><button data-s="yeni" class="on">Yeni kayıt</button><button data-s="liste">Kayıtlar</button><button data-s="rapor">Raporlar</button><button data-s="odeme">Ödemeler</button><button data-s="profil">Profilim</button><button data-s="siparis" hidden>Sipariş formu</button><button data-s="siparisler">Siparişler</button></nav>
 <main>
 <section id="yeni" class="on"><form id="form">
 <div class="k"><h3>Müşteri bilgileri</h3><div class="g">
@@ -53,6 +53,8 @@ button{border-radius:999px}nav button{border-radius:0}.gizli,#fis{display:none}
 <section id="client"><form id="cform"><div class="cg"><div class="k"><h3>👤 Yeni müşteri kaydı</h3><div class="dikey"><label>Personel<input name="personel" required></label><label>Tarih<input name="tarih" type="date" required></label><label>Müşteri adı<input name="ad" required></label><label>Telefon<input name="tel" inputmode="numeric"></label><label>Cihaz modeli<input name="model" list="modeller"></label><label>Cihaz arızası<input name="ariza"></label><label>Malzeme<input name="malzeme"></label><label>Müşteri fiyatı (TL)<input name="fiyat" inputmode="decimal"></label></div></div><div class="k"><h3>🔑 Ekran deseni</h3><label>Cihaz şifresi<input name="sifre" autocomplete="off"></label><input name="desen" class="gizli"><svg viewBox="0 0 180 180" width="180" style="display:block;margin:8px auto;touch-action:none;background:#f1f5f9"></svg><button type="button" class="dsil">Deseni temizle</button></div></div><button class="ana" style="width:100%;margin-bottom:8px">Kaydet, onaya gönder ve fiş yazdır</button> <button type="button" id="tekrar">Son fişi tekrar yazdır</button></form></section>
 <section id="kayitlarim"><form id="kilit" class="k" style="max-width:320px;margin:30px auto;text-align:center"><h3 id="kilitbaslik"></h3><input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" style="text-align:center;font-size:24px"><p id="pinuyari" style="color:#b91c1c"></p><button>Aç</button></form><div id="micerik" hidden><input id="mara" placeholder="Müşteri ara: ad, telefon veya model"><div class="k t" id="benim"></div><div class="k t" id="onayli"></div></div></section>
 <section id="profil"><div class="k" id="pinkart" hidden><h3>🔒 Client PIN’i</h3><label>Yeni PIN (4 rakam)<input id="pinyeni" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></label><label>Yeni PIN (tekrar)<input id="pintekrar" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></label><p><button type="button" id="pindegis">PIN’i kaydet</button></p></div><h3 id="kimlik"></h3><div class="k" id="sifrekart"><h3>Şifremi değiştir</h3><label>Yeni şifre<input type="password" id="yeni1"></label><label>Yeni şifre (tekrar)<input type="password" id="yeni2"></label><p><button id="sdegis">Şifreyi değiştir</button></p></div><div class="k"><h3>🖨 Fiş yazıcısı</h3><label>Kağıt genişliği<select id="kagit"><option value="30x40">30×40 mm etiket</option><option value="40x30">40×30 mm etiket</option><option value="50">50 mm rulo</option><option value="58">58 mm</option><option value="80">80 mm</option></select></label><p><button type="button" id="deneme">Deneme fişi yazdır</button></p></div><p><button id="gecis" hidden>⇄ Administrator'a geç</button> <button id="cikis">⏻ Çıkış yap</button></p></section>
+<section id="siparis"><form id="sform" class="k"><h3>🛒 Sipariş formu</h3><div class="g"><label>Tarih<input name="tarih" type="date" required></label><label>Müşteri adı<input name="ad" required></label><label>Telefon numarası<input name="tel" inputmode="numeric"></label><label>Telefon modeli<input name="model" list="modeller"></label><label>Arızalı ürün<input name="urun"></label><label>Müşteri fiyatı (TL)<input name="fiyat" inputmode="decimal" required></label><label>Kapora (TL)<input name="kapora" inputmode="decimal"></label></div><h3 id="skalan" style="color:#b91c1c"></h3><button class="ana" style="width:100%">Siparişi gönder</button></form><div class="k t" id="siplistem"></div></section>
+<section id="siparisler"><div class="k t" id="sipyeni"></div><div class="k t" id="sipbekle"></div></section>
 </main>
 <div id="paylas" class="k" hidden style="position:fixed;bottom:8px;left:8px;right:8px;border:3px solid #f07800;z-index:9"><b id="dosyaadi"></b> hazır<p><button class="ana" id="wp">WhatsApp ile paylaş</button> <button id="indir">İndir</button> <button class="sil" id="kapat">Kapat</button></p></div></div>
 <div id="fis"></div>
@@ -126,10 +128,10 @@ $("#temizle").onclick = temizle;
 function listele() {
   const q = $("#ara").value.toLocaleLowerCase("tr");
   const s = K.filter(k => `${k.ad} ${k.tel} ${k.model}`.toLocaleLowerCase("tr").includes(q)).slice(0, 200);
-  $("#kayitlar").innerHTML = tablo(["", "Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Malzeme", "Şifre", "Desen", "Fiyat", "Maliyet", "Nezar", "Murat"],
+  $("#kayitlar").innerHTML = tablo(["", "Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Malzeme", "Şifre", "Desen", "Fiyat", "Maliyet", "Nezar", "Murat", "Kapora", "Kalan"],
     s.map(k => `<tr><td><button onclick="duzenle(${+k.id})">Düzenle</button> <button class="sil" onclick="sil('kayit',${+k.id})">Sil</button></td>` +
       [k.tarih, k.ad, k.tel, k.model, k.ariza, k.malzeme, k.sifre, k.desen].map(x => `<td>${esc(x)}</td>`).join("") +
-      `<td>${tl(k.fiyat)}</td><td>${tl(k.maliyet)}</td><td class="n">${tl(k.nezar)}</td><td class="m">${tl(k.murat)}</td></tr>`)) +
+      `<td>${tl(k.fiyat)}</td><td>${tl(k.maliyet)}</td><td class="n">${tl(k.nezar)}</td><td class="m">${tl(k.murat)}</td><td>${Number(k.kapora) ? tl(k.kapora) : ""}</td><td>${Number(k.kapora) ? tl(k.fiyat - k.kapora) : ""}</td></tr>`)) +
     "<p>En fazla 200 kayıt gösterilir; eskileri aramayla bulun.</p>";
 }
 $("#ara").oninput = listele;
@@ -224,9 +226,9 @@ function kayitSayfalari(l) {
   const sayfalar = [];
   for (let i = 0; i < l.length || !i; i += 50) {
     const d = document.createElement("div");
-    d.innerHTML = `<h3>Müşteri kayıtları (${l.length}) - sayfa ${i / 50 + 1}</h3>` + tablo(["Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Malzeme", "Fiyat", "Maliyet", "Nezar", "Murat"],
+    d.innerHTML = `<h3>Müşteri kayıtları (${l.length}) - sayfa ${i / 50 + 1}</h3>` + tablo(["Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Malzeme", "Fiyat", "Maliyet", "Nezar", "Murat", "Kapora", "Kalan"],
       l.slice(i, i + 50).map(k => "<tr>" + [k.tarih, k.ad, k.tel, k.model, k.ariza, k.malzeme].map(x => `<td>${esc(x)}</td>`).join("") +
-        `<td>${tl(k.fiyat)}</td><td>${tl(k.maliyet)}</td><td class="n">${tl(k.nezar)}</td><td class="m">${tl(k.murat)}</td></tr>`));
+        `<td>${tl(k.fiyat)}</td><td>${tl(k.maliyet)}</td><td class="n">${tl(k.nezar)}</td><td class="m">${tl(k.murat)}</td><td>${Number(k.kapora) ? tl(k.kapora) : ""}</td><td>${Number(k.kapora) ? tl(k.fiyat - k.kapora) : ""}</td></tr>`));
     sayfalar.push(d);
   }
   return sayfalar;
@@ -275,7 +277,7 @@ const sqlYukle = () => sqlHazir ??= initSqlJs({locateFile: f => "https://cdnjs.c
 async function yedek() {
   await yukle();
   const db = new (await sqlYukle()).Database();
-  for (const [t, veri, alan] of [["kayit", K, "id,tarih,ad,tel,model,ariza,malzeme,usd,kur,fiyat,yuzde,maliyet,kar,nezar,murat,sifre,desen"], ["odeme", O, "id,tarih,tutar,aciklama"]]) {
+  for (const [t, veri, alan] of [["kayit", K, "id,tarih,ad,tel,model,ariza,malzeme,usd,kur,fiyat,yuzde,maliyet,kar,nezar,murat,sifre,desen,kapora,kalan"], ["odeme", O, "id,tarih,tutar,aciklama"]]) {
     const a = alan.split(",");
     db.run(`CREATE TABLE ${t}(id INTEGER PRIMARY KEY, ${a.slice(1).join(",")})`);
     const st = db.prepare(`INSERT INTO ${t} VALUES(${a.map(() => "?")})`);
@@ -535,21 +537,96 @@ $("#pindegis").onclick = async () => {
   if (r.error) return alert("PIN kaydedilemedi: " + r.error.message);
   $("#pinyeni").value = $("#pintekrar").value = ""; alert("Client PIN’i kaydedildi.");
 };
+// ---- siparişler ----
+const SF = $("#sform");
+let S = [], sipGidiyor = false;
+const sipOku = () => { try { return JSON.parse(localStorage.getItem("sipkuyruk")) || []; } catch { return []; } };
+const sipYaz = l => localStorage.setItem("sipkuyruk", JSON.stringify(l));
+const sipTutar = () => [sayi(SF.fiyat.value), sayi(SF.kapora.value)];
+function sipHesap() { const [f, k] = sipTutar(); $("#skalan").textContent = Number.isFinite(f - k) ? "Kalan bakiye: " + tl(f - k) : "Tutarları kontrol edin"; }
+function sipTemizle() { SF.reset(); SF.tarih.value = bugun(); SF.tel.value = "+90 5"; sipHesap(); }
+SF.tel.oninput = () => telBicim(SF.tel);
+SF.fiyat.oninput = SF.kapora.oninput = sipHesap;
+SF.onsubmit = async e => {
+  e.preventDefault();
+  const v = Object.fromEntries(new FormData(SF)), [f, k] = sipTutar();
+  if (v.tel === "+90 5") v.tel = ""; else if (v.tel.length !== 17) return alert("Telefon numarası eksik.");
+  if (!(f > 0 && k >= 0 && k <= f)) return alert("Fiyat ve kaporayı kontrol edin (kapora fiyatı aşamaz).");
+  v.fiyat = f; v.kapora = k;
+  sipYaz([...sipOku(), v]); sipTemizle();
+  await siparisYukle();
+  alert(sipOku().length ? "Sipariş bu cihazda saklandı, henüz gönderilemedi. Bağlantı gelince tekrar denenecek." : "Sipariş gönderildi.");
+};
+async function sipGonder() {
+  if (sipGidiyor) return;
+  sipGidiyor = true;
+  try {
+    let l;
+    while ((l = sipOku()).length) {
+      if ((await sb.from("siparis").insert(l[0])).error) break;
+      sipYaz(sipOku().slice(1));
+    }
+  } finally { sipGidiyor = false; }
+}
+async function siparisYukle() {
+  await sipGonder();
+  const r = await sb.from("siparis").select("*").neq("durum", "tamam").order("id");
+  if (!r.error) S = r.data;
+  const satir = (s, dugme) => "<tr>" + (dugme ? `<td>${dugme(s)}</td>` : "") + [s.tarih, s.ad, s.tel, s.model, s.urun].map(x => `<td>${esc(x)}</td>`).join("") +
+    `<td>${tl(s.fiyat)}</td><td>${tl(s.kapora)}</td><td>${tl(s.fiyat - s.kapora)}</td>` + (dugme ? "" : `<td>${s.durum === "bekleniyor" ? "Müşteri bekleniyor" : "Yeni"}</td>`) + "</tr>";
+  const bas = ["Tarih", "Müşteri", "Telefon", "Model", "Arızalı ürün", "Fiyat", "Kapora", "Kalan"];
+  const uyari = r.error ? `<p>Liste alınamadı: ${esc(r.error.message)}</p>` : "";
+  if (rol === "client") {
+    const n = sipOku().length;
+    $("#siplistem").innerHTML = `<h3>Açık siparişlerim (${S.length})</h3>` + (n ? `<p>Gönderilmeyi bekleyen: ${n}</p>` : "") + tablo([...bas, "Durum"], S.map(s => satir(s))) + uyari;
+    return;
+  }
+  const bolum = (yer, baslik, durum, ad, is) => {
+    const l = S.filter(s => s.durum === durum);
+    $(yer).innerHTML = `<h3>${baslik} (${l.length})</h3>` + tablo(["", ...bas], l.map(s => satir(s, s =>
+      `<button class="ana" onclick="${is}(${+s.id})">${ad}</button> <button class="sil" onclick="sipSil(${+s.id})">Sil</button>`))) + uyari;
+  };
+  bolum("#sipyeni", "Sipariş tablosu", "yeni", "Sipariş geç", "sipGec");
+  bolum("#sipbekle", "Müşteri bekleniyor", "bekleniyor", "Onay ver", "sipOnay");
+  const yeni = S.filter(s => s.durum === "yeni").length;
+  $('[data-s="siparisler"]').textContent = yeni ? `Siparişler (${yeni})` : "Siparişler";
+}
+async function sipGec(id) { hata(await sb.from("siparis").update({durum: "bekleniyor"}).eq("id", id)); await siparisYukle(); }
+async function sipSil(id) { if (confirm("Sipariş silinsin mi?")) { hata(await sb.from("siparis").delete().eq("id", id)); await siparisYukle(); } }
+async function sipOnay(id) {
+  const s = S.find(x => x.id === id); if (!s) return;
+  const girilen = prompt("Malzeme maliyeti (dolar). Maliyet yoksa 0 yazın:", "0");
+  if (girilen === null) return;
+  const usd = sayi(girilen), a = hata(await sb.from("ayar").select("deger").eq("anahtar", "kur")), kur = sayi(a[0]?.deger ?? "");
+  if (!(usd >= 0) || (usd && !kur)) return alert("Dolar tutarını kontrol edin. Kur için Yeni kayıt sayfasında dolar kurunu girin.");
+  // önce sipariş kapatılır: iki cihazdan onaylanıp iki kayıt oluşmasın
+  if (!hata(await sb.from("siparis").update({durum: "tamam"}).eq("id", id).eq("durum", "bekleniyor").select()).length) return alert("Bu sipariş başka bir cihazda işlenmiş.");
+  const fiyat = Number(s.fiyat), kapora = Number(s.kapora), yuzde = Number(K[0]?.yuzde ?? 50);
+  const maliyet = yuv(usd * kur), kar = yuv(fiyat - maliyet), nezar = yuv(kar * yuzde / 100);
+  const r = await sb.from("kayit").insert({tarih: bugun(), ad: s.ad, tel: s.tel, model: s.model, ariza: s.urun, malzeme: s.urun,
+    usd, kur, fiyat, yuzde, maliyet, kar, nezar, murat: yuv(kar - nezar), kapora, kalan: yuv(fiyat - kapora)});
+  if (r.error) { await sb.from("siparis").update({durum: "bekleniyor"}).eq("id", id); return alert("Kayıt yapılamadı: " + r.error.message); }
+  await yukle(); await siparisYukle(); ac("liste");
+}
+
 function ac(s) { kilitle(); document.querySelectorAll("section,nav button").forEach(e => e.classList.toggle("on", e.id === s || e.dataset.s === s)); }
-document.querySelectorAll("nav button").forEach(b => b.onclick = async () => { ac(b.dataset.s); if (rol === "admin" && b.dataset.s !== "yeni") await yukle(); });
+document.querySelectorAll("nav button").forEach(b => b.onclick = async () => { ac(b.dataset.s); if (rol === "admin" && b.dataset.s !== "yeni") await yukle();
+  if (b.dataset.s.startsWith("sipari")) await siparisYukle(); });
 async function basla() {
   rol = hata(await sb.rpc("rolum"));
   if (!rol) { await sb.auth.signOut(); return alert("Bu hesabın yetkisi yok."); }
   $("#giris").hidden = true; $("#uyg").hidden = false; cTemizle();
   $("#kimlik").textContent = "Giriş yapan: " + (rol === "client" ? "Client" : "Administrator");
   if (rol === "client") {
-    document.querySelectorAll("nav button").forEach(b => b.hidden = !["client", "kayitlarim", "profil"].includes(b.dataset.s));
+    document.querySelectorAll("nav button").forEach(b => b.hidden = !["client", "kayitlarim", "siparis", "profil"].includes(b.dataset.s));
     $("#sifrekart").remove(); $("#gecis").hidden = false; pinAl();
     await benimkiler(); setInterval(benimkiler, 5000);
+    sipTemizle(); await siparisYukle(); setInterval(siparisYukle, 20000);
     return ac("client");
   }
   $("#pinkart").hidden = false; $("#oform").tarih.value = bugun(); await temizle(); await yukle(); await bekleyenler();
   setInterval(bekleyenler, 30000);
+  await siparisYukle(); setInterval(siparisYukle, 20000);
 }
 $("#girbtn").onclick = async () => { hata(await sb.auth.signInWithPassword({email: $("#eposta").value.trim(), password: $("#sifre").value})); basla(); };
 $("#sifre").onkeydown = e => { if (e.key === "Enter") $("#girbtn").click(); };

@@ -5,8 +5,9 @@ try:
     from surum import SURUM, REPO  # GitHub derlemesi oluşturur
 except ImportError:
     SURUM, REPO = 0, ""
+import hashlib
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+from tkinter import ttk, messagebox, filedialog, simpledialog
 from datetime import date, datetime, timedelta
 
 KLASOR = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
@@ -554,15 +555,23 @@ ttk.Label(ust, text="Ara (ad / telefon / model):").pack(side="left")
 ara = ttk.Entry(ust, width=30)
 ara.pack(side="left", padx=5)
 t_kayit = tablo(s_kayit, ("Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Malzeme", "Dolar", "Kur",
-                          "Fiyat", "Nezar %", "Maliyet", "Kâr", "Nezar", "Murat"))
+                          "Fiyat", "Nezar %", "Maliyet", "Kâr", "Nezar", "Murat", "Kapora", "Kalan"))
+
+for sutun in ("kapora", "kalan"):
+    if sutun not in [c[1] for c in db.execute("PRAGMA table_info(kayit)")]:
+        db.execute(f"ALTER TABLE kayit ADD COLUMN {sutun} REAL DEFAULT 0")
+        db.commit()
 
 def kayitlari_goster(*_):
     q = ara.get().strip().casefold()
     satirlar = []
+    kaporalar = dict(db.execute("SELECT id, kapora FROM kayit WHERE kapora>0"))
     for r in db.execute("SELECT * FROM kayit ORDER BY tarih DESC, id DESC"):
         if q in f"{r[2]} {r[3]} {tel_bicim(r[3] or '')} {r[4]}".casefold():
             satirlar.append((r[0], (trt(r[1]), r[2], tel_bicim(r[3] or ""), *r[4:7], f"{r[7]:g}", f"{r[8]:g}", tl(r[9]),
-                                    f"{r[10]:g}", *map(tl, r[11:15]))))
+                                    f"{r[10]:g}", *map(tl, r[11:15]),
+                                    *((tl(kaporalar[r[0]]), tl((r[9] or 0) - kaporalar[r[0]]))
+                                      if r[0] in kaporalar else ("", "")))))
     doldur(t_kayit, satirlar)
 
 def duzenle():
@@ -1787,6 +1796,39 @@ def sifremi_degistir():
 
 ttk.Button(k, text="Şifreyi Değiştir", style="Ana.TButton", command=sifremi_degistir).pack(fill="x")
 
+tk.Label(k, text="Client PIN’i (4 rakam, iki kez)", bg="white", font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(12, 2))
+pin1, pin2 = ttk.Entry(k, width=10, show="●"), ttk.Entry(k, width=10, show="●")
+pin1.pack(anchor="w")
+pin2.pack(anchor="w", pady=4)
+pin_sonuc = queue.Queue()
+
+def pin_izle():
+    if pin_sonuc.empty():
+        return pencere.after(300, pin_izle)
+    messagebox.showinfo("Client PIN", pin_sonuc.get())
+
+def pin_kaydet():
+    pin = pin1.get()
+    if aktif_rol != "Administrator":
+        return
+    if not re.fullmatch(r"[0-9]{4}", pin) or pin != pin2.get():
+        return messagebox.showerror("Hata", "PIN 4 rakam olmalı ve iki kutu aynı olmalı.")
+
+    def is_():
+        try:
+            bulut_giris()
+            ozet = hashlib.sha256(("doctor-mobile:" + pin).encode()).hexdigest()
+            istek("POST", "/rest/v1/rpc/client_pin_yaz", {"ozet": ozet})
+            pin_sonuc.put("Client PIN’i kaydedildi.")
+        except Exception as hata:
+            pin_sonuc.put(f"PIN kaydedilemedi: {hata}")
+    pin1.delete(0, "end")
+    pin2.delete(0, "end")
+    threading.Thread(target=is_, daemon=True).start()
+    pin_izle()
+
+ttk.Button(k, text="Client PIN’ini Kaydet", command=pin_kaydet).pack(fill="x")
+
 yazici_cercevesi, k = profil_karti("🖨  Fiş Yazıcısı", "#0F766E")
 tk.Label(k, text="Yazıcı (boş: Windows varsayılanı)", bg="white").pack(anchor="w")
 p_yazici = ttk.Combobox(k, width=32, state="readonly")
@@ -1831,10 +1873,10 @@ ttk.Button(k, text="Kaydet", command=client_sifre_ver).pack(fill="x")
 def rol_uygula(rol):
     global aktif_rol, son_fis
     aktif_rol, son_fis = rol, None
-    yonetici = (s_form, s_kayit, s_rapor, s_odeme, s_hakkinda)
-    for sayfa in yonetici if rol == "Client" else (s_client,):
+    yonetici = (s_form, s_kayit, s_rapor, s_odeme, s_siparis, s_hakkinda)
+    for sayfa in yonetici if rol == "Client" else (s_client, s_ckayit, s_csip):
         defter.hide(sayfa)
-    for sayfa in (s_client,) if rol == "Client" else yonetici:
+    for sayfa in (s_client, s_ckayit, s_csip) if rol == "Client" else yonetici:
         defter.add(sayfa)
     profil_ad.config(text=f"Giriş yapan: {rol}")
     gecis_btn.config(text="⇄  Administrator'a Geç" if rol == "Client" else "⇄  Client'a Geç")
@@ -1900,7 +1942,7 @@ oneri_bagla(client_giris["model"], client_kaydet)
 BULUT_URL = "https://vaakufxfaxpjjfvikdpy.supabase.co"
 BULUT_ANAHTAR = "sb_publishable_iv1xhxQYk4pTK_M3Gg1ZsQ_iHpS9HRH"
 BULUT_DOSYASI = os.path.join(AYAR_KLASORU, "bulut.key")
-SUTUNLAR = {"kayit": "tarih,ad,tel,model,ariza,malzeme,usd,kur,fiyat,yuzde,maliyet,kar,nezar,murat,sifre,desen,personel,onayli".split(","),
+SUTUNLAR = {"kayit": "tarih,ad,tel,model,ariza,malzeme,usd,kur,fiyat,yuzde,maliyet,kar,nezar,murat,sifre,desen,personel,onayli,kapora,kalan".split(","),
             "odeme": "tarih,tutar,aciklama".split(","),
             "bekleyen": "tarih,ad,tel,model,ariza,malzeme,sifre,desen,fiyat,personel".split(",")}
 METIN = {"tarih", "ad", "tel", "model", "ariza", "malzeme", "aciklama", "sifre", "desen", "personel"}
@@ -2093,6 +2135,257 @@ if len(kayitli) == 2:
     esit_etiket.config(text="Eşitleniyor...")
 esitleme_hazirla(db)
 esit_izle()
+
+# ---------- SİPARİŞLER ----------
+s_siparis = ttk.Frame(defter, padding=10)
+defter.insert(s_hakkinda, s_siparis, text="Siparişler")
+SIP_SUTUN = ("Tarih", "Müşteri", "Telefon", "Model", "Arızalı Ürün", "Fiyat", "Kapora", "Kalan")
+sip_olay = queue.Queue()
+sip_veri = {}
+
+def sip_bolum(baslik, eylem_adi, eylem):
+    k = ttk.LabelFrame(s_siparis, text=baslik, padding=6)
+    k.pack(fill="both", expand=True, pady=4)
+    ust = ttk.Frame(k)
+    ust.pack(fill="x")
+    ttk.Button(ust, text=eylem_adi, style="Ana.TButton", command=lambda: eylem(t)).pack(side="left")
+    ttk.Button(ust, text="Sil", command=lambda: sip_sil(t)).pack(side="left", padx=6)
+    t = tablo(k, SIP_SUTUN)
+    return t
+
+def sip_arka(is_=None):
+    """Sunucu işini arka planda yapar, ardından listeyi yeniler."""
+    def calis():
+        try:
+            bulut_giris()
+            csip_gonder()
+            mesaj = is_() if is_ else None
+            if mesaj:  # liste alınamasa da yapılan işlem kaybolmasın
+                sip_olay.put((None, mesaj))
+            sip_olay.put((istek("GET", "/rest/v1/siparis?durum=neq.tamam&select=*&order=id"), None))
+        except Exception as hata:
+            sip_olay.put((None, f"Sipariş işlemi yapılamadı: {hata}" if is_ else None))
+            sip_olay.put((None, ("durum", f"Siparişler alınamadı: {hata}")))
+    threading.Thread(target=calis, daemon=True).start()
+
+def sip_secili(t):
+    if not t.selection():
+        messagebox.showinfo("Sipariş", "Önce bir sipariş seçin.")
+        return None
+    return sip_veri.get(t.selection()[0])
+
+def sip_gec(t):
+    r = sip_secili(t)
+    if r:
+        sip_arka(lambda: istek("PATCH", f"/rest/v1/siparis?id=eq.{r['id']}", {"durum": "bekleniyor"}) and None)
+
+def sip_sil(t):
+    r = sip_secili(t)
+    if r and messagebox.askyesno("Sil", f"{r['ad']} siparişi silinsin mi?"):
+        sip_arka(lambda: istek("DELETE", f"/rest/v1/siparis?id=eq.{r['id']}") and None)
+
+def sip_onayla(t):
+    r = sip_secili(t)
+    if not r:
+        return
+    girilen = simpledialog.askstring("Onay", "Malzeme maliyeti (dolar). Maliyet yoksa 0 yazın:", initialvalue="0")
+    if girilen is None:
+        return
+    kur = db.execute("SELECT deger FROM ayar WHERE anahtar='kur'").fetchone()
+    son = db.execute("SELECT yuzde FROM kayit ORDER BY id DESC").fetchone()
+    try:
+        usd, kur = sayi(girilen), float(kur[0]) if kur else 0.0
+    except ValueError:
+        return messagebox.showerror("Hata", "Dolar tutarını kontrol edin.")
+    if usd and not kur:
+        return messagebox.showerror("Hata", "Önce Yeni Kayıt sayfasında dolar kurunu girin.")
+    fiyat, kapora = float(r["fiyat"] or 0), float(r["kapora"] or 0)
+    yuzde = son[0] if son else 50
+    maliyet = round(usd * kur, 2)
+    kar = round(fiyat - maliyet, 2)
+    nezar = round(kar * yuzde / 100, 2)
+    degerler = (date.today().isoformat(), r["ad"] or "", r["tel"] or "", r["model"] or "", r["urun"] or "",
+                r["urun"] or "", usd, kur, fiyat, yuzde, maliyet, kar, nezar, round(kar - nezar, 2),
+                kapora, round(fiyat - kapora, 2))
+
+    def kaydet_yerel():
+        with db:
+            db.execute("INSERT INTO kayit(tarih,ad,tel,model,ariza,malzeme,usd,kur,fiyat,yuzde,maliyet,kar,"
+                       "nezar,murat,kapora,kalan) VALUES(" + ",".join("?" * 16) + ")", degerler)
+        yenile()
+        defter.select(s_kayit)
+
+    def is_():  # önce sunucuda kapatılır: aynı sipariş iki kez kayda dönüşmesin
+        if istek("PATCH", f"/rest/v1/siparis?id=eq.{r['id']}&durum=eq.bekleniyor", {"durum": "tamam"}):
+            return ("kaydet", kaydet_yerel)
+        return "Bu sipariş başka bir cihazda işlenmiş."
+    sip_arka(is_)
+
+t_yeni_sip = sip_bolum("Sipariş Tablosu (yeni gelenler)", "Sipariş Geç", sip_gec)
+t_bekle_sip = sip_bolum("Müşteri Bekleniyor", "Onay Ver", sip_onayla)
+sip_bilgi = ttk.Label(s_siparis)
+sip_bilgi.pack(anchor="w")
+
+def sip_izle():
+    while not sip_olay.empty():
+        liste, mesaj = sip_olay.get()
+        if isinstance(mesaj, tuple) and mesaj[0] == "kaydet":
+            mesaj[1]()
+        elif isinstance(mesaj, tuple):
+            sip_bilgi.config(text=mesaj[1][:150])
+            csip_bilgi.config(text=mesaj[1][:150])
+        elif mesaj:
+            messagebox.showerror("Sipariş", mesaj)
+        if liste is not None:
+            csip_bilgi.config(text="")
+            sip_veri.clear()
+            sip_veri.update({str(r["id"]): r for r in liste})
+            sip_bilgi.config(text="")
+            doldur(t_csip, [(r["id"], (trt(r["tarih"]), r["ad"], r["tel"], r["model"], r["urun"], tl(r["fiyat"]),
+                                       tl(r["kapora"]), tl(r["fiyat"] - r["kapora"]),
+                                       "Müşteri bekleniyor" if r["durum"] == "bekleniyor" else "Yeni"))
+                            for r in liste])
+            for t, durum_ in ((t_yeni_sip, "yeni"), (t_bekle_sip, "bekleniyor")):
+                secili = t.selection()
+                doldur(t, [(r["id"], (trt(r["tarih"]), r["ad"], r["tel"], r["model"], r["urun"], tl(r["fiyat"]),
+                                      tl(r["kapora"]), tl(r["fiyat"] - r["kapora"])))
+                           for r in liste if r["durum"] == durum_])
+                t.selection_set([i for i in secili if t.exists(i)])
+            defter.tab(s_siparis, text=f"Siparişler ({sum(r['durum'] == 'yeni' for r in liste)})"
+                       if any(r["durum"] == "yeni" for r in liste) else "Siparişler")
+    pencere.after(500, sip_izle)
+
+def sip_dongu():
+    if giris_bilgisi():
+        sip_arka()
+    pencere.after(20000, sip_dongu)
+
+# ---------- CLIENT EKRANINDA SİPARİŞ ----------
+CSIP_DOSYA = os.path.join(AYAR_KLASORU, "yonetici_siparis_kuyruk.json")
+try:
+    csip_kuyruk = json.loads(oku(CSIP_DOSYA))
+except ValueError:
+    csip_kuyruk = []
+csip_kilit = threading.Lock()
+
+def csip_gonder():
+    with csip_kilit:
+        while csip_kuyruk:
+            istek("POST", "/rest/v1/siparis", csip_kuyruk[0])
+            csip_kuyruk.pop(0)
+            yaz_dosya(CSIP_DOSYA, json.dumps(csip_kuyruk))
+
+s_csip = ttk.Frame(defter, padding=(20, 6))
+defter.add(s_csip, text="Sipariş Formu")
+csip_form = ttk.LabelFrame(s_csip, text="Sipariş Formu", padding=10)
+csip_form.pack(fill="x")
+csip = {}
+for n, (a, metin) in enumerate((("tarih", "Tarih"), ("ad", "Müşteri Adı"), ("tel", "Telefon Numarası"),
+        ("model", "Telefon Modeli"), ("urun", "Arızalı Ürün"), ("fiyat", "Müşteri Fiyatı (TL)"),
+        ("kapora", "Kapora (TL)"))):
+    ttk.Label(csip_form, text=metin).grid(row=n // 4 * 2, column=n % 4, sticky="w", padx=6)
+    csip_form.columnconfigure(n % 4, weight=1)
+    csip[a] = ttk.Entry(csip_form)
+    csip[a].grid(row=n // 4 * 2 + 1, column=n % 4, sticky="ew", padx=6, pady=(2, 8))
+csip_kalan = ttk.Label(csip_form, font=("Segoe UI", 13, "bold"), foreground="#DC2626")
+csip_kalan.grid(row=3, column=3, sticky="w", padx=6)
+
+def csip_hesapla(*_):
+    try:
+        fiyat, kapora = sayi(csip["fiyat"].get()), sayi(csip["kapora"].get())
+    except ValueError:
+        csip_kalan.config(text="Tutarları kontrol edin")
+        return None
+    csip_kalan.config(text=f"Kalan: {tl(fiyat - kapora)}")
+    return fiyat, kapora
+
+def csip_tel(*_):
+    yeni = tel_yaz(csip["tel"].get())
+    if yeni != csip["tel"].get():
+        csip["tel"].delete(0, "end")
+        csip["tel"].insert(0, yeni)
+        csip["tel"].icursor("end")
+
+def csip_temizle():
+    for e in csip.values():
+        e.delete(0, "end")
+    csip["tarih"].insert(0, bugun())
+    csip["tel"].insert(0, TEL_ON)
+    csip_hesapla()
+
+def csip_kaydet():
+    tutar = csip_hesapla()
+    v = {a: e.get().strip() for a, e in csip.items()}
+    try:
+        v["tarih"] = iso(v["tarih"])
+    except ValueError:
+        return messagebox.showerror("Hata", "Tarih GG.AA.YYYY şeklinde olmalı.")
+    if not v["ad"] or not tutar or not 0 <= tutar[1] <= tutar[0] or not tutar[0]:
+        return messagebox.showerror("Hata", "Müşteri adı, fiyat ve kaporayı kontrol edin (kapora fiyatı aşamaz).")
+    if v["tel"] == TEL_ON:
+        v["tel"] = ""
+    elif len(v["tel"]) != 17:
+        return messagebox.showerror("Hata", "Telefon numarası eksik.")
+    v["fiyat"], v["kapora"] = tutar
+    with csip_kilit:
+        csip_kuyruk.append(v)
+        yaz_dosya(CSIP_DOSYA, json.dumps(csip_kuyruk))
+    csip_temizle()
+    if giris_bilgisi():
+        sip_arka()
+    messagebox.showinfo("Sipariş", "Sipariş kaydedildi." if giris_bilgisi() else
+                        "Sipariş saklandı. Gönderilmesi için Administrator çevrimiçi giriş yapmalı.")
+
+csip["tel"].bind("<KeyRelease>", csip_tel)
+for a in ("fiyat", "kapora"):
+    csip[a].bind("<KeyRelease>", csip_hesapla)
+ttk.Button(s_csip, text="Siparişi Gönder", style="Yesil.TButton", command=csip_kaydet).pack(fill="x", pady=6)
+csip_bilgi = ttk.Label(s_csip)
+csip_bilgi.pack(anchor="w")
+t_csip = tablo(s_csip, SIP_SUTUN + ("Durum",))
+defter.hide(s_csip)  # yalnızca Client ekranında görünür
+csip_temizle()
+
+# ---------- CLIENT EKRANINDA MÜŞTERİ KAYITLARI ----------
+s_ckayit = ttk.Frame(defter, padding=(20, 6))
+defter.insert(s_csip, s_ckayit, text="Müşteri Kayıtları")
+ck_ust = ttk.Frame(s_ckayit)
+ck_ust.pack(fill="x")
+ttk.Label(ck_ust, text="Ara (ad / telefon / model):").pack(side="left")
+ck_ara = ttk.Entry(ck_ust, width=30)
+ck_ara.pack(side="left", padx=6)
+ck_sayi = ttk.Label(ck_ust)
+ck_sayi.pack(side="left", padx=10)
+t_ckayit = tablo(s_ckayit, ("Durum", "Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Müşteri Fiyatı", "Personel"))
+ck_son = []
+
+def ck_listele(*_):
+    """Client'tan gelen kayıtlar: onay bekleyenler ve onaylananlar. Maliyet ve paylar gösterilmez."""
+    aranan = ck_ara.get().casefold().split()
+    satirlar = []
+    for durum_, sorgu in (("Beklemede", "SELECT tarih,ad,tel,model,ariza,fiyat,personel FROM bekleyen ORDER BY id DESC"),
+                          ("Onaylandı", "SELECT tarih,ad,tel,model,ariza,fiyat,personel FROM kayit "
+                                        "WHERE onayli=1 ORDER BY tarih DESC, id DESC")):
+        for r in db.execute(sorgu):
+            metin = f"{r[1]} {r[2]} {r[3]}".casefold()
+            if all(p in metin for p in aranan):
+                satirlar.append((len(satirlar), (durum_, trt(r[0]), r[1], r[2] or "", r[3] or "", r[4] or "",
+                                                 tl(r[5]) if r[5] else "-", r[6] or "")))
+    if satirlar != ck_son:  # değişmediyse kaydırma konumu korunur
+        ck_son[:] = satirlar
+        doldur(t_ckayit, satirlar)
+        ck_sayi.config(text=f"{len(satirlar)} kayıt")
+
+def ck_izle():
+    ck_listele()
+    pencere.after(3000, ck_izle)
+
+ck_ara.bind("<KeyRelease>", ck_listele)
+defter.hide(s_ckayit)  # yalnızca Client ekranında görünür
+ck_izle()
+
+sip_izle()
+sip_dongu()
 
 bekleyen_izle()
 pencere.after(0, giris_yap)
