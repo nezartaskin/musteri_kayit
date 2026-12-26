@@ -1,5 +1,5 @@
 """Müşteri Kayıt - yalnızca Client. Başka bilgisayara bu programın exe'si kurulur."""
-import csv, io, json, os, queue, re, subprocess, sys, threading, time
+import csv, hashlib, io, json, os, queue, re, subprocess, sys, threading, time
 import urllib.error, urllib.request
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -276,6 +276,10 @@ def esitle():
             ayarlari_yaz("kuyruk.json", kuyruk)
     yeni = {"bekleyen": istek("GET", "/rest/v1/bekleyen?select=*&order=id.desc&limit=1000"),
             "onayli": istek("POST", "/rest/v1/rpc/client_onaylananlar", {})}
+    try:
+        yeni["pin"] = istek("POST", "/rest/v1/rpc/client_pin_al", {})
+    except RuntimeError:  # client_pin.sql henüz çalıştırılmamış
+        yeni["pin"] = veri.get("pin")
     ayarlari_yaz("onbellek.json", yeni)
     return yeni
 
@@ -721,19 +725,20 @@ giris["tel"].bind("<KeyRelease>", lambda ev: ev.keysym not in (
 giris["tel"].bind("<<Paste>>", lambda ev: pencere.after_idle(tel_duzelt))
 
 # Müşteri kayıtları
-arama_satiri = ttk.Frame(s_liste)
+liste_icerik = ttk.Frame(s_liste)
+arama_satiri = ttk.Frame(liste_icerik)
 arama_satiri.pack(fill="x")
 ttk.Label(arama_satiri, text="🔎  Müşteri ara (ad, telefon, model):").pack(side="left")
 ara = ttk.Entry(arama_satiri, width=40, font=("Segoe UI", 12))
 ara.pack(side="left", padx=8)
-alt = ttk.Frame(s_liste)
+alt = ttk.Frame(liste_icerik)
 alt.pack(side="bottom", fill="x", pady=4)
 SUTUN = ("Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Müşteri Fiyatı", "Personel")
-bek_cerceve = ttk.LabelFrame(s_liste, text="Onay Bekleyenler", padding=6)
+bek_cerceve = ttk.LabelFrame(liste_icerik, text="Onay Bekleyenler", padding=6)
 bek_cerceve.pack(fill="x", pady=(6, 0))
 t_bekleyen = tablo(bek_cerceve, SUTUN)
 t_bekleyen.configure(height=4)
-onay_cerceve = ttk.LabelFrame(s_liste, text="Onaylanan Müşteri Kayıtları", padding=6)
+onay_cerceve = ttk.LabelFrame(liste_icerik, text="Onaylanan Müşteri Kayıtları", padding=6)
 onay_cerceve.pack(fill="both", expand=True, pady=(6, 0))
 t_onayli = tablo(onay_cerceve, SUTUN)
 t_onayli.configure(height=5)
@@ -859,6 +864,73 @@ surum_kart = kart(s_ayar, "⬇  Güncelleme", "#2563EB")
 tk.Label(surum_kart, text=f"Sürüm: {SURUM or 'yerel'}", bg="white").pack(anchor="w", pady=(0, 6))
 ttk.Button(surum_kart, text="Güncellemeyi Denetle", command=guncelle, style="Ana.TButton").pack(anchor="w")
 
+# Müşteri Kayıtları her açılışta 4 haneli PIN ister
+pin_hata = {"sayi": 0, "bitis": 0.0}
+
+def pin_dogru(pin):
+    """PIN'i Administrator belirler; burada yalnızca karşılaştırılır. Çok hatada bekletir."""
+    if time.monotonic() < pin_hata["bitis"]:
+        return False
+    if hashlib.sha256(("doctor-mobile:" + pin).encode()).hexdigest() == veri.get("pin"):
+        pin_hata["sayi"] = 0
+        return True
+    pin_hata["sayi"] += 1
+    if pin_hata["sayi"] >= 5:
+        pin_hata.update(sayi=0, bitis=time.monotonic() + 30)
+    return False
+
+def pin_hata_metni():
+    return "Çok fazla hatalı deneme. 30 saniye bekleyin." if time.monotonic() < pin_hata["bitis"] else "PIN yanlış."
+
+dort_rakam = (pencere.register(lambda yeni: len(yeni) <= 4 and (yeni == "" or yeni.isdigit())), "%P")
+
+def pin_kutusu(ana):
+    return tk.Entry(ana, width=8, show="●", justify="center", font=("Segoe UI", 22), relief="flat", bg="#F1F5F9",
+                    highlightthickness=2, highlightbackground="#CBD5E1", highlightcolor=MAVI,
+                    validate="key", validatecommand=dort_rakam)
+
+kilit_ekrani = tk.Frame(s_liste, bg="white", padx=40, pady=30)
+kilit_baslik = tk.Label(kilit_ekrani, bg="white", font=("Segoe UI", 14, "bold"))
+kilit_baslik.pack(pady=(0, 10))
+pin_giris = pin_kutusu(kilit_ekrani)
+pin_giris.pack()
+pin_uyari = tk.Label(kilit_ekrani, bg="white", fg="#DC2626")
+pin_uyari.pack(pady=6)
+
+def kilit_baslik_yaz():
+    kilit_baslik.config(text="🔒  PIN girin" if veri.get("pin") else "PIN henüz belirlenmedi (Administrator belirler)")
+
+def kilitle():
+    liste_icerik.pack_forget()
+    pin_giris.delete(0, "end")
+    pin_uyari.config(text="")
+    kilit_baslik_yaz()
+    kilit_ekrani.pack(pady=50)
+
+def pin_onayla(*_):
+    pin = pin_giris.get()
+    if len(pin) != 4:
+        return pin_uyari.config(text="PIN 4 rakam olmalı.")
+    if not veri.get("pin"):
+        uyandir.set()
+        return pin_uyari.config(text="Administrator PIN belirleyince burada açılır.")
+    if not pin_dogru(pin):
+        pin_giris.delete(0, "end")
+        return pin_uyari.config(text=pin_hata_metni())
+    kilit_ekrani.pack_forget()
+    liste_icerik.pack(fill="both", expand=True)
+    listele()
+    ara.focus_set()
+
+ttk.Button(kilit_ekrani, text="Aç", command=pin_onayla, style="Ana.TButton").pack(fill="x")
+pin_giris.bind("<Return>", pin_onayla)
+pin_giris.bind("<KP_Enter>", pin_onayla)
+
+def sekme_degisti(_):
+    kilitle()  # sekmeden her çıkışta ve girişte yeniden kilitlenir
+    if defter.select() == str(s_liste):
+        pin_giris.focus_set()
+
 # Giriş
 def giris_penceresi():
     d = tk.Toplevel(pencere, bg="white", padx=40, pady=24)
@@ -910,6 +982,8 @@ def ac():
 def cikis():
     if messagebox.askyesno("Çıkış", "Hesaptan çıkılsın mı? Tekrar girmek için e-posta ve şifre gerekir."):
         ayar_yaz(yenileme="")
+        defter.select(s_yeni)
+        kilitle()
         oturum.update(jeton=None, son=0)
         ac()
 
@@ -923,6 +997,7 @@ def sonuc_izle():
         durum.config(text=metin[:90])
         if yeni:
             veri.update(yeni)
+            kilit_baslik_yaz()
         degisti = True
     if degisti:
         listele()
@@ -939,6 +1014,8 @@ oneri = tk.Listbox(pencere, height=8, font=("Segoe UI", 12), relief="solid", bd=
 oneri_bagla(giris["model"], kaydet)
 oneri.bind("<ButtonRelease-1>", oneri_sec)
 defter.bind("<<NotebookTabChanged>>", oneri_kapat)
+defter.bind("<<NotebookTabChanged>>", sekme_degisti, add="+")
+kilitle()
 threading.Thread(target=internet_modelleri_yukle, daemon=True).start()
 threading.Thread(target=esit_dongusu, daemon=True).start()
 sonuc_izle()

@@ -1,6 +1,6 @@
 <!doctype html><html lang="tr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Doctor Mobile Kayıt</title>
-<link rel="manifest" href="manifest.json"><link rel="icon" href="ikon.png"><meta name="theme-color" content="#14213d">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="ikon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Doctor Mobile"><link rel="icon" href="ikon.png"><meta name="theme-color" content="#14213d">
 <style>
 *{box-sizing:border-box}body{margin:0;font:16px system-ui,sans-serif;background:#eef1f6;color:#14213d}
 header{background:#14213d;color:#fff;padding:10px 16px;border-bottom:4px solid #f07800;font-weight:700}
@@ -51,8 +51,8 @@ button{border-radius:999px}nav button{border-radius:0}.gizli,#fis{display:none}
 <p><button onclick="cek('#odemeler','pdf')">PDF paylaş</button> <button onclick="cek('#odemeler','png')">Ekran görüntüsü paylaş</button></p><div id="odemeler"></div>
 <details class="k"><summary>Eski verileri aktar (bir kez)</summary><p>Bilgisayardaki güncel musteri.db dosyasını seçin.</p><input type="file" id="db" accept=".db"></details></section>
 <section id="client"><form id="cform"><div class="cg"><div class="k"><h3>👤 Yeni müşteri kaydı</h3><div class="dikey"><label>Personel<input name="personel" required></label><label>Tarih<input name="tarih" type="date" required></label><label>Müşteri adı<input name="ad" required></label><label>Telefon<input name="tel" inputmode="numeric"></label><label>Cihaz modeli<input name="model" list="modeller"></label><label>Cihaz arızası<input name="ariza"></label><label>Malzeme<input name="malzeme"></label><label>Müşteri fiyatı (TL)<input name="fiyat" inputmode="decimal"></label></div></div><div class="k"><h3>🔑 Ekran deseni</h3><label>Cihaz şifresi<input name="sifre" autocomplete="off"></label><input name="desen" class="gizli"><svg viewBox="0 0 180 180" width="180" style="display:block;margin:8px auto;touch-action:none;background:#f1f5f9"></svg><button type="button" class="dsil">Deseni temizle</button></div></div><button class="ana" style="width:100%;margin-bottom:8px">Kaydet, onaya gönder ve fiş yazdır</button> <button type="button" id="tekrar">Son fişi tekrar yazdır</button></form></section>
-<section id="kayitlarim"><input id="mara" placeholder="Müşteri ara: ad, telefon veya model"><div class="k t" id="benim"></div><div class="k t" id="onayli"></div></section>
-<section id="profil"><h3 id="kimlik"></h3><div class="k" id="sifrekart"><h3>Şifremi değiştir</h3><label>Yeni şifre<input type="password" id="yeni1"></label><label>Yeni şifre (tekrar)<input type="password" id="yeni2"></label><p><button id="sdegis">Şifreyi değiştir</button></p></div><div class="k"><h3>🖨 Fiş yazıcısı</h3><label>Kağıt genişliği<select id="kagit"><option value="30x40">30×40 mm etiket</option><option value="40x30">40×30 mm etiket</option><option value="50">50 mm rulo</option><option value="58">58 mm</option><option value="80">80 mm</option></select></label><p><button type="button" id="deneme">Deneme fişi yazdır</button></p></div><p><button id="gecis" hidden>⇄ Administrator'a geç</button> <button id="cikis">⏻ Çıkış yap</button></p></section>
+<section id="kayitlarim"><form id="kilit" class="k" style="max-width:320px;margin:30px auto;text-align:center"><h3 id="kilitbaslik"></h3><input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" style="text-align:center;font-size:24px"><p id="pinuyari" style="color:#b91c1c"></p><button>Aç</button></form><div id="micerik" hidden><input id="mara" placeholder="Müşteri ara: ad, telefon veya model"><div class="k t" id="benim"></div><div class="k t" id="onayli"></div></div></section>
+<section id="profil"><div class="k" id="pinkart" hidden><h3>🔒 Client PIN’i</h3><label>Yeni PIN (4 rakam)<input id="pinyeni" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></label><label>Yeni PIN (tekrar)<input id="pintekrar" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></label><p><button type="button" id="pindegis">PIN’i kaydet</button></p></div><h3 id="kimlik"></h3><div class="k" id="sifrekart"><h3>Şifremi değiştir</h3><label>Yeni şifre<input type="password" id="yeni1"></label><label>Yeni şifre (tekrar)<input type="password" id="yeni2"></label><p><button id="sdegis">Şifreyi değiştir</button></p></div><div class="k"><h3>🖨 Fiş yazıcısı</h3><label>Kağıt genişliği<select id="kagit"><option value="30x40">30×40 mm etiket</option><option value="40x30">40×30 mm etiket</option><option value="50">50 mm rulo</option><option value="58">58 mm</option><option value="80">80 mm</option></select></label><p><button type="button" id="deneme">Deneme fişi yazdır</button></p></div><p><button id="gecis" hidden>⇄ Administrator'a geç</button> <button id="cikis">⏻ Çıkış yap</button></p></section>
 </main>
 <div id="paylas" class="k" hidden style="position:fixed;bottom:8px;left:8px;right:8px;border:3px solid #f07800;z-index:9"><b id="dosyaadi"></b> hazır<p><button class="ana" id="wp">WhatsApp ile paylaş</button> <button id="indir">İndir</button> <button class="sil" id="kapat">Kapat</button></p></div></div>
 <div id="fis"></div>
@@ -493,7 +493,49 @@ $("#gecis").onclick = () => $("#cikis").onclick();
 $("#deneme").onclick = () => { const onceki = sonFis; sonFis = {id: 0, tarih: bugun(), ad: "Deneme Müşterisi", model: "Deneme", sifre: "1235", desen: "1-2-3-5"}; Promise.resolve(yazdir()).finally(() => sonFis = onceki); };
 desenKur(F); desenKur(C);
 
-function ac(s) { document.querySelectorAll("section,nav button").forEach(e => e.classList.toggle("on", e.id === s || e.dataset.s === s)); }
+// Müşteri kayıtları her açılışta 4 haneli PIN ister (bu cihazda saklanır)
+let pinHata = 0, pinBekle = 0;
+async function pinOzeti(pin) {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("doctor-mobile:" + pin));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+async function pinAl() {  // PIN'i Administrator belirler
+  const r = await sb.rpc("client_pin_al");
+  if (!r.error) r.data ? localStorage.setItem("pin", r.data) : localStorage.removeItem("pin");
+  pinBaslik();
+}
+function pinBaslik() {
+  $("#kilitbaslik").textContent = localStorage.getItem("pin") ? "🔒 PIN girin" : "PIN henüz belirlenmedi (Administrator belirler)";
+}
+async function pinDogru(pin) {
+  if (Date.now() < pinBekle) return false;
+  if (await pinOzeti(pin) === localStorage.getItem("pin")) { pinHata = 0; return true; }
+  if (++pinHata >= 5) { pinHata = 0; pinBekle = Date.now() + 30000; }
+  return false;
+}
+const pinHataMetni = () => Date.now() < pinBekle ? "Çok fazla hatalı deneme. 30 saniye bekleyin." : "PIN yanlış.";
+function kilitle() {
+  $("#micerik").hidden = true; $("#kilit").hidden = false; $("#pin").value = ""; $("#pinuyari").textContent = "";
+  pinBaslik();
+}
+$("#kilit").onsubmit = async e => {
+  e.preventDefault();
+  const p = $("#pin").value;
+  if (!/^\d{4}$/.test(p)) return $("#pinuyari").textContent = "PIN 4 rakam olmalı.";
+  await pinAl();
+  if (!localStorage.getItem("pin")) return $("#pinuyari").textContent = "Administrator PIN belirleyince burada açılır.";
+  if (!await pinDogru(p)) { $("#pin").value = ""; return $("#pinuyari").textContent = pinHataMetni(); }
+  $("#kilit").hidden = true; $("#micerik").hidden = false;
+};
+$("#pindegis").onclick = async () => {
+  if (rol !== "admin") return;
+  const yeni = $("#pinyeni").value;
+  if (!/^\d{4}$/.test(yeni) || yeni !== $("#pintekrar").value) return alert("PIN 4 rakam olmalı ve iki kutu aynı olmalı.");
+  const r = await sb.rpc("client_pin_yaz", {ozet: await pinOzeti(yeni)});
+  if (r.error) return alert("PIN kaydedilemedi: " + r.error.message);
+  $("#pinyeni").value = $("#pintekrar").value = ""; alert("Client PIN’i kaydedildi.");
+};
+function ac(s) { kilitle(); document.querySelectorAll("section,nav button").forEach(e => e.classList.toggle("on", e.id === s || e.dataset.s === s)); }
 document.querySelectorAll("nav button").forEach(b => b.onclick = async () => { ac(b.dataset.s); if (rol === "admin" && b.dataset.s !== "yeni") await yukle(); });
 async function basla() {
   rol = hata(await sb.rpc("rolum"));
@@ -502,11 +544,11 @@ async function basla() {
   $("#kimlik").textContent = "Giriş yapan: " + (rol === "client" ? "Client" : "Administrator");
   if (rol === "client") {
     document.querySelectorAll("nav button").forEach(b => b.hidden = !["client", "kayitlarim", "profil"].includes(b.dataset.s));
-    $("#sifrekart").remove(); $("#gecis").hidden = false;
+    $("#sifrekart").remove(); $("#gecis").hidden = false; pinAl();
     await benimkiler(); setInterval(benimkiler, 5000);
     return ac("client");
   }
-  $("#oform").tarih.value = bugun(); await temizle(); await yukle(); await bekleyenler();
+  $("#pinkart").hidden = false; $("#oform").tarih.value = bugun(); await temizle(); await yukle(); await bekleyenler();
   setInterval(bekleyenler, 30000);
 }
 $("#girbtn").onclick = async () => { hata(await sb.auth.signInWithPassword({email: $("#eposta").value.trim(), password: $("#sifre").value})); basla(); };
