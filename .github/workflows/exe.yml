@@ -1,7 +1,7 @@
 name: exe-olustur
 on:
   push:
-    paths: ["musteri_kayit.py", ".github/workflows/exe.yml"]
+    paths: ["musteri_kayit.py", "musteri_client.py", ".github/workflows/exe.yml"]
   workflow_dispatch:
 permissions:
   contents: write
@@ -22,7 +22,8 @@ jobs:
         run: |
           python -c "import re,base64; s=open('musteri_kayit.py',encoding='utf-8').read(); open('logo.ico','wb').write(base64.b64decode(re.search(\"IKON_B64 = '([^']+)'\",s).group(1)))"
       - run: pyinstaller --onefile --icon logo.ico --noconsole --hidden-import PIL._tkinter_finder --collect-all reportlab --name MusteriKayit musteri_kayit.py
-      - run: gh release create "v${{ github.run_number }}" dist/MusteriKayit.exe --title "Surum ${{ github.run_number }}" --notes "Guncelleme" --latest
+      - run: pyinstaller --onefile --icon logo.ico --noconsole --hidden-import PIL._tkinter_finder --name MusteriKayitClient musteri_client.py
+      - run: gh release create "v${{ github.run_number }}" dist/MusteriKayit.exe dist/MusteriKayitClient.exe --title "Surum ${{ github.run_number }}" --notes "Guncelleme" --latest
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Eski surumu arsivle
