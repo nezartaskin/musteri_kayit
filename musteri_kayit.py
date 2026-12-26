@@ -25,6 +25,10 @@ for _tablo in ("kayit", "bekleyen"):  # eski veritabanlarına yeni sütunlar
     for _sutun in ("sifre", "desen"):
         if _sutun not in _var:
             db.execute(f"ALTER TABLE {_tablo} ADD COLUMN {_sutun} TEXT")
+for _tablo, _sutun, _tur in (("kayit", "personel", "TEXT"), ("kayit", "onayli", "INTEGER"),
+                            ("bekleyen", "fiyat", "REAL"), ("bekleyen", "personel", "TEXT")):
+    if _sutun not in {r[1] for r in db.execute(f"PRAGMA table_info({_tablo})")}:
+        db.execute(f"ALTER TABLE {_tablo} ADD COLUMN {_sutun} {_tur}")
 db.commit()
 
 def sayi(s, binlik=True):
@@ -465,16 +469,23 @@ def kaydet():
         v[2] = ""
     elif v[2].startswith(TEL_ON) and len(v[2]) != 17:
         return messagebox.showerror("Hata", "Telefon numarası eksik: +90 5XX XXX XX XX")
+    bekleyen_no = kimlik_degisti.get(onaylanan, onaylanan)
+    if onaylanan and not db.execute("SELECT 1 FROM bekleyen WHERE id=?", (bekleyen_no,)).fetchone():
+        if not messagebox.askyesno("Uyarı", "Bu bekleyen kayıt başka bir cihazda onaylanmış veya reddedilmiş.\n"
+                                   "Yine de kaydedilsin mi?"):
+            return
     with db:
         if duzenlenen:
             db.execute("UPDATE kayit SET tarih=?,ad=?,tel=?,model=?,ariza=?,malzeme=?,usd=?,kur=?,fiyat=?,"
                        "yuzde=?,maliyet=?,kar=?,nezar=?,murat=? WHERE id=?", v + [duzenlenen])
         else:
+            istek_kaydi = db.execute("SELECT personel FROM bekleyen WHERE id=?", (bekleyen_no,)).fetchone()
             db.execute("INSERT INTO kayit(tarih,ad,tel,model,ariza,malzeme,usd,kur,fiyat,yuzde,maliyet,kar,"
-                       "nezar,murat,sifre,desen) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                       v + [admin_sifre.get().strip(), admin_desen.al()])
+                       "nezar,murat,sifre,desen,personel,onayli) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                       v + [admin_sifre.get().strip(), admin_desen.al(),
+                            (istek_kaydi and istek_kaydi[0]) or "", 1 if onaylanan else 0])
             if onaylanan:
-                db.execute("DELETE FROM bekleyen WHERE id=?", (onaylanan,))
+                db.execute("DELETE FROM bekleyen WHERE id=?", (bekleyen_no,))
         if duzenlenen:
             db.execute("UPDATE kayit SET sifre=?,desen=? WHERE id=?",
                        (admin_sifre.get().strip(), admin_desen.al(), duzenlenen))
@@ -1549,7 +1560,7 @@ def fis_yazdir(k):
         return False
 
 # Client ekranı: müşteri, cihaz ve cihaz kilidi bilgileri
-s_client = ttk.Frame(defter, padding=20)
+s_client = ttk.Frame(defter, padding=(20, 4))
 defter.add(s_client, text="Müşteri Kaydı")
 client_ust = tk.Frame(s_client, bg=ZEMIN)
 client_ust.pack(fill="x")
@@ -1566,14 +1577,12 @@ for n, (k, metin) in enumerate((("tarih", "Tarih"), ("ad", "Müşteri Adı"), ("
              ).grid(row=n, column=0, sticky="w", padx=8)
     e = tk.Entry(client_kart, font=("Segoe UI", 13), relief="flat", bg="#F1F5F9",
                  highlightthickness=2, highlightbackground="#CBD5E1", highlightcolor=MAVI)
-    e.grid(row=n, column=1, sticky="ew", padx=8, pady=4, ipady=3)
+    e.grid(row=n, column=1, sticky="ew", padx=8, pady=1)
     client_giris[k] = e
 desen_kart = kart(client_sag, "🔑  Ekran Deseni", "#475569")
-client_desen = DesenKutusu(desen_kart, 240)
+client_desen = DesenKutusu(desen_kart, 160)
 client_desen.pack()
 desen_bagla(client_giris["sifre"], client_desen)
-tk.Label(desen_kart, text="Fareyle basılı tutup noktaların üzerinden çizin.\nYeşil nokta başlangıçtır.",
-         bg="white", fg="#64748B").pack(pady=6)
 ttk.Button(desen_kart, text="Deseni Temizle", command=lambda: desen_sil(client_giris["sifre"], client_desen)).pack()
 son_fis = None
 
@@ -1583,6 +1592,26 @@ def client_temizle():
     client_desen.temizle()
     client_giris["tarih"].insert(0, bugun())
     client_giris["tel"].insert(0, TEL_ON)
+
+def bekleyen_ekle(v):
+    """İnternet varsa kaydı hemen buluta yazar (fiş numarası web ile aynı olur), yoksa sonra eşitlenir."""
+    sutunlar = "tarih,ad,tel,model,ariza,malzeme,sifre,desen"
+    no = None
+    if giris_bilgisi():
+        try:
+            bulut_giris()
+            no = istek("POST", "/rest/v1/bekleyen", v, sure=8)[0]["id"]
+        except Exception:
+            pass  # çevrimdışı: eşitleme daha sonra gönderir
+    with db:
+        if no:
+            db.execute("INSERT INTO bayrak VALUES(1)")  # zaten bulutta, kuyruğa girmesin
+            db.execute(f"INSERT OR REPLACE INTO bekleyen(id,{sutunlar}) VALUES(?,?,?,?,?,?,?,?,?)",
+                       [no, *v.values()])
+            db.execute("DELETE FROM bayrak")
+        else:
+            db.execute(f"INSERT INTO bekleyen({sutunlar}) VALUES(?,?,?,?,?,?,?,?)", list(v.values()))
+    return no or "-"
 
 def client_kaydet(*_):
     global son_fis
@@ -1598,11 +1627,10 @@ def client_kaydet(*_):
     elif v["tel"].startswith(TEL_ON) and len(v["tel"]) != 17:
         return messagebox.showerror("Hata", "Telefon numarası eksik: +90 5XX XXX XX XX")
     v["desen"] = client_desen.al()
-    with db:
-        no = db.execute("INSERT INTO bekleyen(tarih,ad,tel,model,ariza,malzeme,sifre,desen) "
-                        "VALUES(?,?,?,?,?,?,?,?)", list(v.values())).lastrowid
+    no = bekleyen_ekle(v)
     son_fis = dict(v, no=no, tarih=f"{trt(v['tarih'])} {datetime.now():%H:%M}")
     client_temizle()
+    client_listele()
     client_giris["ad"].focus_set()
     if fis_yazdir(son_fis):
         messagebox.showinfo("Tamam", "Kayıt onaya gönderildi, fiş yazdırıldı.")
@@ -1628,21 +1656,55 @@ client_giris["tel"].bind("<KeyRelease>",
                                                       "Shift_R", "Return", "KP_Enter") and client_tel_duzelt())
 client_giris["tel"].bind("<<Paste>>", lambda ev: pencere.after_idle(client_tel_duzelt))
 ttk.Button(s_client, text="Kaydet, Onaya Gönder ve Fiş Yazdır", command=client_kaydet, style="Yesil.TButton",
-           cursor="hand2").pack(fill="x", ipady=4)
-ttk.Button(s_client, text="Son Fişi Tekrar Yazdır", command=tekrar_yazdir).pack(anchor="e", pady=6)
+           cursor="hand2").pack(fill="x")
+
+# Client: onay bekleyen kayıtları (onaylanınca veya reddedilince listeden kalkar)
+client_cerceve = ttk.LabelFrame(s_client, text="Onay Bekleyen Kayıtlarım", padding=8)
+client_cerceve.pack(fill="both", expand=True, pady=(6, 0))
+client_alt = ttk.Frame(client_cerceve)
+client_alt.pack(side="bottom", fill="x", pady=(6, 0))
+t_client = tablo(client_cerceve, ("Durum", "Tarih", "Müşteri", "Telefon", "Model", "Arıza"))
+t_client.configure(height=3)
+
+def client_listele():
+    secili = t_client.selection()
+    satirlar = [(r[0], ("Beklemede", trt(r[1]), *[x or "" for x in r[2:6]]))
+                for r in db.execute("SELECT id,tarih,ad,tel,model,ariza FROM bekleyen ORDER BY id>0, id DESC")]
+    doldur(t_client, satirlar)
+    t_client.selection_set([i for i in secili if t_client.exists(i)])
+    client_cerceve.config(text=f"Onay Bekleyen Kayıtlarım ({len(satirlar)})")
+
+def secileni_yazdir():
+    if not t_client.selection():
+        return messagebox.showinfo("Yazdır", "Önce listeden bir kayıt seçin.")
+    alanlar = ("no", "tarih", "ad", "tel", "model", "ariza", "malzeme", "sifre", "desen")
+    r = db.execute("SELECT id,tarih,ad,tel,model,ariza,malzeme,sifre,desen FROM bekleyen WHERE id=?",
+                   (t_client.selection()[0],)).fetchone()
+    if not r:
+        client_listele()
+        return messagebox.showinfo("Yazdır", "Bu kayıt artık beklemede değil.")
+    k = {a: x or "" for a, x in zip(alanlar, r)}
+    if k["no"] < 0:
+        k["no"] = "-"
+    k["tarih"] = trt(k["tarih"])
+    fis_yazdir(k)
+
+ttk.Button(client_alt, text="🖨  Seçili Kaydı Yazdır", command=secileni_yazdir, style="Ana.TButton",
+           cursor="hand2").pack(side="left")
+ttk.Button(client_alt, text="Son Fişi Tekrar Yazdır", command=tekrar_yazdir).pack(side="right")
 
 # Administrator: Müşteri Kayıtları sekmesinin üstünde bekleyenler
 bek_cerceve = ttk.LabelFrame(s_kayit, text="Bekleyen Kayıtlar", padding=8)
 bek_cerceve.pack(fill="x", pady=(0, 8), before=s_kayit.winfo_children()[0])
 t_bekleyen = tablo(bek_cerceve, ("Durum", "Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Malzeme", "Şifre",
-                                 "Desen"))
+                                 "Desen", "Fiyat", "Personel"))
 t_bekleyen.configure(height=4)
 t_bekleyen.master.pack_configure(expand=False)
 
 def bekleyenleri_goster():
     secili = t_bekleyen.selection()
-    satirlar = [(r[0], ("Beklemede", trt(r[1]), *[x or "" for x in r[2:9]]))
-                for r in db.execute("SELECT * FROM bekleyen ORDER BY id")]
+    satirlar = [(r[0], ("Beklemede", trt(r[1]), *[x or "" for x in r[2:11]]))
+                for r in db.execute("SELECT * FROM bekleyen ORDER BY id<0, id")]
     doldur(t_bekleyen, satirlar)
     t_bekleyen.selection_set([i for i in secili if t_bekleyen.exists(i)])
     bek_cerceve.config(text=f"Bekleyen Kayıtlar ({len(satirlar)})")
@@ -1660,13 +1722,16 @@ def onayla():
         giris[k].insert(0, v or (TEL_ON if k == "tel" else ""))
     admin_sifre.insert(0, r[7] or "")
     admin_desen.yaz(r[8])
+    if r[9]:  # Client'ın girdiği müşteri fiyatı
+        giris["fiyat"].delete(0, "end")
+        giris["fiyat"].insert(0, f"{r[9]:.2f}".replace(".", ","))
     onaylanan = r[0]
     defter.select(s_form)
     giris["usd"].focus_set()
 
 def reddet():
     if t_bekleyen.selection() and messagebox.askyesno("Reddet", "Seçili bekleyen kayıt silinsin mi?"):
-        if onaylanan == int(t_bekleyen.selection()[0]):
+        if kimlik_degisti.get(onaylanan, onaylanan) == int(t_bekleyen.selection()[0]):
             temizle()
         with db:
             db.execute("DELETE FROM bekleyen WHERE id=?", (t_bekleyen.selection()[0],))
@@ -1680,6 +1745,8 @@ ttk.Button(bek_dugmeler, text="Reddet", command=reddet).pack(side="left", padx=5
 def bekleyen_izle():
     if aktif_rol == "Administrator":
         bekleyenleri_goster()
+    if aktif_rol == "Client":
+        client_listele()
     pencere.after(5000, bekleyen_izle)
 
 # ---------- PROFİLİM ----------
@@ -1783,6 +1850,7 @@ def rol_uygula(rol):
         client_sifirla.pack(side="left", anchor="n")
     temizle()
     client_temizle()
+    client_listele()
     if rol == "Client":
         defter.select(s_client)
     else:
@@ -1832,9 +1900,11 @@ oneri_bagla(client_giris["model"], client_kaydet)
 BULUT_URL = "https://vaakufxfaxpjjfvikdpy.supabase.co"
 BULUT_ANAHTAR = "sb_publishable_iv1xhxQYk4pTK_M3Gg1ZsQ_iHpS9HRH"
 BULUT_DOSYASI = os.path.join(AYAR_KLASORU, "bulut.key")
-SUTUNLAR = {"kayit": "tarih,ad,tel,model,ariza,malzeme,usd,kur,fiyat,yuzde,maliyet,kar,nezar,murat".split(","),
-            "odeme": "tarih,tutar,aciklama".split(",")}
-METIN = {"tarih", "ad", "tel", "model", "ariza", "malzeme", "aciklama"}
+SUTUNLAR = {"kayit": "tarih,ad,tel,model,ariza,malzeme,usd,kur,fiyat,yuzde,maliyet,kar,nezar,murat,sifre,desen,personel,onayli".split(","),
+            "odeme": "tarih,tutar,aciklama".split(","),
+            "bekleyen": "tarih,ad,tel,model,ariza,malzeme,sifre,desen,fiyat,personel".split(",")}
+METIN = {"tarih", "ad", "tel", "model", "ariza", "malzeme", "aciklama", "sifre", "desen", "personel"}
+kimlik_degisti = {}  # buluta gönderilince numarası değişen bekleyenler
 oturum = {"jeton": None, "son": 0, "bilgi": ""}
 
 def giris_bilgisi():
@@ -1844,6 +1914,7 @@ esit_sonuc = queue.Queue()
 def esitleme_hazirla(vt):
     vt.executescript("""CREATE TABLE IF NOT EXISTS kuyruk(t TEXT, id INTEGER, n INTEGER, PRIMARY KEY(t, id));
 CREATE TABLE IF NOT EXISTS bayrak(x INTEGER);""")
+    ilk_bekleyen = not vt.execute("SELECT 1 FROM sqlite_master WHERE name='bekleyen_ekle'").fetchone()
     for t in SUTUNLAR:
         kosul = "WHEN NOT EXISTS(SELECT 1 FROM bayrak)"
         vt.executescript(f"""
@@ -1856,14 +1927,17 @@ CREATE TRIGGER IF NOT EXISTS {t}_degis AFTER UPDATE ON {t} {kosul} AND NEW.id = 
  INSERT OR REPLACE INTO kuyruk VALUES('{t}', NEW.id, random()); END;
 CREATE TRIGGER IF NOT EXISTS {t}_sil AFTER DELETE ON {t} {kosul} BEGIN
  INSERT OR REPLACE INTO kuyruk VALUES('{t}', OLD.id, random()); END;""")
+    if ilk_bekleyen:  # eşitlemeden önce açılmış bekleyenler de buluta gönderilsin
+        vt.execute("UPDATE bekleyen SET id = -id WHERE id > 0")
+        vt.commit()
 
-def istek(yontem, yol, veri=None):
+def istek(yontem, yol, veri=None, sure=30):
     basliklar = {"apikey": BULUT_ANAHTAR, "Content-Type": "application/json", "Prefer": "return=representation"}
     if oturum["jeton"]:
         basliklar["Authorization"] = "Bearer " + oturum["jeton"]
     r = urllib.request.Request(BULUT_URL + yol, method=yontem, headers=basliklar,
                                data=None if veri is None else json.dumps(veri).encode())
-    with urllib.request.urlopen(r, timeout=30) as c:
+    with urllib.request.urlopen(r, timeout=sure) as c:
         return json.loads(c.read() or "null")
 
 def bulut_giris():
@@ -1891,14 +1965,21 @@ def bulut_esitle(yol):
     try:
         esitleme_hazirla(vt)
         if not vt.execute("PRAGMA user_version").fetchone()[0]:
-            for t in SUTUNLAR:
+            for t in ("kayit", "odeme"):
                 yerel = vt.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
                 uzak = len(hepsini_al(t))
                 if yerel > uzak:
                     raise RuntimeError(f"İlk eşitleme durduruldu: bilgisayarda {yerel}, internette {uzak} "
                                        f"{t} var. Önce güncel musteri.db dosyasını web sitesinden aktarın.")
             vt.execute("PRAGMA user_version = 1")
-            vt.execute("DELETE FROM kuyruk")
+            vt.execute("DELETE FROM kuyruk WHERE t <> 'bekleyen'")
+            vt.commit()
+        if not vt.execute("SELECT 1 FROM ayar WHERE anahtar='sifre_gonderildi'").fetchone():
+            # sifre/desen eskiden eşitlenmiyordu: indirme yerelleri silmeden önce bir kez gönder
+            for kid, sifre, desen in vt.execute("SELECT id,sifre,desen FROM kayit WHERE id>0 AND "
+                                                "(IFNULL(sifre,'')<>'' OR IFNULL(desen,'')<>'')").fetchall():
+                istek("PATCH", f"/rest/v1/kayit?id=eq.{kid}", {"sifre": sifre or "", "desen": desen or ""})
+            vt.execute("INSERT INTO ayar VALUES('sifre_gonderildi','1')")
             vt.commit()
         degisti = False
         for t, kid, n in vt.execute("SELECT t, id, n FROM kuyruk").fetchall():
@@ -1915,6 +1996,8 @@ def bulut_esitle(yol):
             with vt:
                 vt.execute("INSERT INTO bayrak VALUES(1)")
                 if yeni_id:
+                    if t == "bekleyen":
+                        kimlik_degisti[kid] = yeni_id
                     vt.execute(f"DELETE FROM {t} WHERE id=?", (yeni_id,))
                     vt.execute(f"UPDATE {t} SET id=? WHERE id=?", (yeni_id, kid))
                     vt.execute("UPDATE kuyruk SET id=? WHERE t=? AND id=? AND n<>?", (yeni_id, t, kid, n))
@@ -1928,7 +2011,7 @@ def bulut_esitle(yol):
                 vt.execute("BEGIN IMMEDIATE")
                 bekleyen = {r[0] for r in vt.execute("SELECT id FROM kuyruk WHERE t=?", (t,))}
                 yerel = {r[0]: r[1:] for r in vt.execute(f"SELECT id,{','.join(alanlar)} FROM {t}")}
-                if not uzak and any(i > 0 for i in yerel):
+                if t != "bekleyen" and not uzak and any(i > 0 for i in yerel):
                     raise RuntimeError("İnternetteki veri boş görünüyor; yerel veriler korunuyor.")
                 vt.execute("INSERT INTO bayrak VALUES(1)")
                 for i in set(yerel) - set(uzak) - bekleyen:
