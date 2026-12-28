@@ -480,11 +480,13 @@ def kaydet():
             db.execute("UPDATE kayit SET tarih=?,ad=?,tel=?,model=?,ariza=?,malzeme=?,usd=?,kur=?,fiyat=?,"
                        "yuzde=?,maliyet=?,kar=?,nezar=?,murat=? WHERE id=?", v + [duzenlenen])
         else:
-            istek_kaydi = db.execute("SELECT personel FROM bekleyen WHERE id=?", (bekleyen_no,)).fetchone()
+            istek_kaydi = db.execute("SELECT personel, kapora FROM bekleyen WHERE id=?", (bekleyen_no,)).fetchone()
             db.execute("INSERT INTO kayit(tarih,ad,tel,model,ariza,malzeme,usd,kur,fiyat,yuzde,maliyet,kar,"
-                       "nezar,murat,sifre,desen,personel,onayli) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                       "nezar,murat,sifre,desen,personel,onayli,kapora,kalan) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                        v + [admin_sifre.get().strip(), admin_desen.al(),
-                            (istek_kaydi and istek_kaydi[0]) or "", 1 if onaylanan else 0])
+                            (istek_kaydi and istek_kaydi[0]) or "", 1 if onaylanan else 0,
+                             (istek_kaydi and istek_kaydi[1]) or 0,
+                             round(v[8] - istek_kaydi[1], 2) if istek_kaydi and istek_kaydi[1] else 0])
             if onaylanan:
                 db.execute("DELETE FROM bekleyen WHERE id=?", (bekleyen_no,))
         if duzenlenen:
@@ -1942,9 +1944,12 @@ oneri_bagla(client_giris["model"], client_kaydet)
 BULUT_URL = "https://vaakufxfaxpjjfvikdpy.supabase.co"
 BULUT_ANAHTAR = "sb_publishable_iv1xhxQYk4pTK_M3Gg1ZsQ_iHpS9HRH"
 BULUT_DOSYASI = os.path.join(AYAR_KLASORU, "bulut.key")
+if "kapora" not in [c[1] for c in db.execute("PRAGMA table_info(bekleyen)")]:
+    db.execute("ALTER TABLE bekleyen ADD COLUMN kapora REAL DEFAULT 0")
+    db.commit()
 SUTUNLAR = {"kayit": "tarih,ad,tel,model,ariza,malzeme,usd,kur,fiyat,yuzde,maliyet,kar,nezar,murat,sifre,desen,personel,onayli,kapora,kalan".split(","),
             "odeme": "tarih,tutar,aciklama".split(","),
-            "bekleyen": "tarih,ad,tel,model,ariza,malzeme,sifre,desen,fiyat,personel".split(",")}
+            "bekleyen": "tarih,ad,tel,model,ariza,malzeme,sifre,desen,fiyat,personel,kapora".split(",")}
 METIN = {"tarih", "ad", "tel", "model", "ariza", "malzeme", "aciklama", "sifre", "desen", "personel"}
 kimlik_degisti = {}  # buluta gönderilince numarası değişen bekleyenler
 oturum = {"jeton": None, "son": 0, "bilgi": ""}
@@ -2185,39 +2190,18 @@ def sip_sil(t):
         sip_arka(lambda: istek("DELETE", f"/rest/v1/siparis?id=eq.{r['id']}") and None)
 
 def sip_onayla(t):
+    """Siparişi bekleyen müşterilere taşır; kayıt, bekleyen onaylanınca oluşur."""
     r = sip_secili(t)
     if not r:
         return
-    girilen = simpledialog.askstring("Onay", "Malzeme maliyeti (dolar). Maliyet yoksa 0 yazın:", initialvalue="0")
-    if girilen is None:
-        return
-    kur = db.execute("SELECT deger FROM ayar WHERE anahtar='kur'").fetchone()
-    son = db.execute("SELECT yuzde FROM kayit ORDER BY id DESC").fetchone()
-    try:
-        usd, kur = sayi(girilen), float(kur[0]) if kur else 0.0
-    except ValueError:
-        return messagebox.showerror("Hata", "Dolar tutarını kontrol edin.")
-    if usd and not kur:
-        return messagebox.showerror("Hata", "Önce Yeni Kayıt sayfasında dolar kurunu girin.")
-    fiyat, kapora = float(r["fiyat"] or 0), float(r["kapora"] or 0)
-    yuzde = son[0] if son else 50
-    maliyet = round(usd * kur, 2)
-    kar = round(fiyat - maliyet, 2)
-    nezar = round(kar * yuzde / 100, 2)
-    degerler = (date.today().isoformat(), r["ad"] or "", r["tel"] or "", r["model"] or "", r["urun"] or "",
-                r["urun"] or "", usd, kur, fiyat, yuzde, maliyet, kar, nezar, round(kar - nezar, 2),
-                kapora, round(fiyat - kapora, 2))
 
-    def kaydet_yerel():
-        with db:
-            db.execute("INSERT INTO kayit(tarih,ad,tel,model,ariza,malzeme,usd,kur,fiyat,yuzde,maliyet,kar,"
-                       "nezar,murat,kapora,kalan) VALUES(" + ",".join("?" * 16) + ")", degerler)
-        yenile()
+    def goster():
+        esit_durum["son"] = 0  # hemen eşitle
         defter.select(s_kayit)
 
-    def is_():  # önce sunucuda kapatılır: aynı sipariş iki kez kayda dönüşmesin
-        if istek("PATCH", f"/rest/v1/siparis?id=eq.{r['id']}&durum=eq.bekleniyor", {"durum": "tamam"}):
-            return ("kaydet", kaydet_yerel)
+    def is_():
+        if istek("POST", "/rest/v1/rpc/siparis_bekleyene", {"no": r["id"]}):
+            return ("kaydet", goster)
         return "Bu sipariş başka bir cihazda işlenmiş."
     sip_arka(is_)
 

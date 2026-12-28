@@ -115,7 +115,8 @@ async function kaydet(id) {
   v.nezar = yuv(v.kar * v.yuzde / 100); v.murat = yuv(v.kar - v.nezar);
   const dugme = [...F.querySelectorAll("button")]; dugme.forEach(b => b.disabled = true);
   try {
-    if (!id && onaylanan) { v.onayli = 1; v.personel = B.find(x => x.id === onaylanan)?.personel ?? ""; }
+    if (!id && onaylanan) { v.onayli = 1; const b = B.find(x => x.id === onaylanan); v.personel = b?.personel ?? "";
+      v.kapora = Number(b?.kapora || 0); v.kalan = v.kapora ? yuv(v.fiyat - v.kapora) : 0; }
     hata(id ? await sb.from("kayit").update(v).eq("id", id) : await sb.from("kayit").insert(v));
     if (onaylanan) hata(await sb.from("bekleyen").delete().eq("id", onaylanan));
     await temizle(); await yukle(); await bekleyenler(); alert("Kayıt yapıldı.");
@@ -593,20 +594,9 @@ async function siparisYukle() {
 }
 async function sipGec(id) { hata(await sb.from("siparis").update({durum: "bekleniyor"}).eq("id", id)); await siparisYukle(); }
 async function sipSil(id) { if (confirm("Sipariş silinsin mi?")) { hata(await sb.from("siparis").delete().eq("id", id)); await siparisYukle(); } }
-async function sipOnay(id) {
-  const s = S.find(x => x.id === id); if (!s) return;
-  const girilen = prompt("Malzeme maliyeti (dolar). Maliyet yoksa 0 yazın:", "0");
-  if (girilen === null) return;
-  const usd = sayi(girilen), a = hata(await sb.from("ayar").select("deger").eq("anahtar", "kur")), kur = sayi(a[0]?.deger ?? "");
-  if (!(usd >= 0) || (usd && !kur)) return alert("Dolar tutarını kontrol edin. Kur için Yeni kayıt sayfasında dolar kurunu girin.");
-  // önce sipariş kapatılır: iki cihazdan onaylanıp iki kayıt oluşmasın
-  if (!hata(await sb.from("siparis").update({durum: "tamam"}).eq("id", id).eq("durum", "bekleniyor").select()).length) return alert("Bu sipariş başka bir cihazda işlenmiş.");
-  const fiyat = Number(s.fiyat), kapora = Number(s.kapora), yuzde = Number(K[0]?.yuzde ?? 50);
-  const maliyet = yuv(usd * kur), kar = yuv(fiyat - maliyet), nezar = yuv(kar * yuzde / 100);
-  const r = await sb.from("kayit").insert({tarih: bugun(), ad: s.ad, tel: s.tel, model: s.model, ariza: s.urun, malzeme: s.urun,
-    usd, kur, fiyat, yuzde, maliyet, kar, nezar, murat: yuv(kar - nezar), kapora, kalan: yuv(fiyat - kapora)});
-  if (r.error) { await sb.from("siparis").update({durum: "bekleniyor"}).eq("id", id); return alert("Kayıt yapılamadı: " + r.error.message); }
-  await yukle(); await siparisYukle(); ac("liste");
+async function sipOnay(id) {  // bekleyen müşterilere taşır; kayıt, bekleyen onaylanınca oluşur
+  if (!hata(await sb.rpc("siparis_bekleyene", {no: id}))) alert("Bu sipariş başka bir cihazda işlenmiş.");
+  await siparisYukle(); await bekleyenler(); ac("liste");
 }
 
 function ac(s) { kilitle(); document.querySelectorAll("section,nav button").forEach(e => e.classList.toggle("on", e.id === s || e.dataset.s === s)); }
