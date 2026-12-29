@@ -1754,12 +1754,7 @@ def onayla():
     giris["usd"].focus_set()
 
 def reddet():
-    if t_bekleyen.selection() and messagebox.askyesno("Reddet", "Seçili bekleyen kayıt silinsin mi?"):
-        if kimlik_degisti.get(onaylanan, onaylanan) == int(t_bekleyen.selection()[0]):
-            temizle()
-        with db:
-            db.execute("DELETE FROM bekleyen WHERE id=?", (t_bekleyen.selection()[0],))
-        bekleyenleri_goster()
+    iade_reddet(t_bekleyen)
 
 bek_dugmeler = ttk.Frame(bek_cerceve)
 bek_dugmeler.pack(fill="x")
@@ -1947,7 +1942,7 @@ def rol_degistir():
         rol_uygula(rol)
     (client_giris if aktif_rol == "Client" else giris)["ad"].focus_set()
 
-ttk.Button(baslik_cubugu, text="Çıkış Yap", command=cikis_yap, cursor="hand2").pack(side="right")
+ttk.Button(baslik_cubugu, text="⏻  Çıkış Yap", command=cikis_yap, cursor="hand2").pack(side="right")
 gecis_btn = ttk.Button(baslik_cubugu, style="Ana.TButton", command=rol_degistir, cursor="hand2")
 gecis_btn.pack(side="right", padx=8)
 
@@ -1995,16 +1990,10 @@ def istek(yontem, yol, veri=None, sure=30):
     basliklar = {"apikey": BULUT_ANAHTAR, "Content-Type": "application/json", "Prefer": "return=representation"}
     if oturum["jeton"]:
         basliklar["Authorization"] = "Bearer " + oturum["jeton"]
-    if isinstance(veri, dict):  # 0.0 gibi değerler tam sayı sütunlarında reddedilmesin
-        veri = {a: int(d) if isinstance(d, float) and d.is_integer() else d for a, d in veri.items()}
     r = urllib.request.Request(BULUT_URL + yol, method=yontem, headers=basliklar,
                                data=None if veri is None else json.dumps(veri).encode())
-    try:
-        with urllib.request.urlopen(r, timeout=sure) as c:
-            return json.loads(c.read() or "null")
-    except urllib.error.HTTPError as e:  # sunucunun asıl açıklaması da görünsün
-        aciklama = e.read().decode("utf-8", "replace")[:400]
-        raise RuntimeError(f"{e.code} {yontem} {yol.split('?')[0]}: {aciklama}") from e
+    with urllib.request.urlopen(r, timeout=sure) as c:
+        return json.loads(c.read() or "null")
 
 def bulut_giris():
     if time.time() < oturum["son"]:
@@ -2115,8 +2104,7 @@ def esit_izle():
         degisti, metin = esit_sonuc.get()
         esit_durum["calisiyor"] = False
         esit_durum["yenile"] |= degisti
-        esit_etiket.config(text=metin[:70])
-        esit_etiket.tam_metin = metin
+        esit_etiket.config(text=metin[:110])
     if esit_durum["yenile"] and not duzenlenen:
         esit_durum["yenile"] = False
         yenile()
@@ -2138,8 +2126,6 @@ def bulut_kaydet():
 
 esit_etiket = tk.Label(baslik_cubugu, bg="white", fg="#475569", text="Çevrimiçi giriş yapılmadı")
 esit_etiket.pack(side="right", padx=10)
-esit_etiket.bind("<Button-1>", lambda e: messagebox.showinfo("Eşitleme durumu",
-                                                          getattr(esit_etiket, "tam_metin", esit_etiket.cget("text"))))
 k = bolum("Çevrimiçi Eşitleme (web sitesiyle ortak veriler)")
 k.pack_configure(before=s_hakkinda.winfo_children()[0])
 s_satir = ttk.Frame(k)
@@ -2375,7 +2361,8 @@ def ck_listele(*_):
                                "WHERE onayli=1 ORDER BY tarih DESC, id DESC")):
         for r in db.execute(sorgu):
             metin = f"{r[2]} {r[3]} {r[4]}".casefold()
-            if all(p in metin for p in aranan):
+            rakam = re.sub(r"\D", "", ck_ara.get())
+            if all(p in metin for p in aranan) or (len(rakam) >= 4 and rakam in re.sub(r"\D", "", r[3] or "")):
                 if on == "b":
                     para = kapora_kalan(r[0])
                 else:
@@ -2425,6 +2412,217 @@ for kutu_, t_ in ((s_kayit, t_kayit), (s_ckayit, t_ckayit)):
     ttk.Button(kutu_, text="✔ Ödeme Alındı", style="Yesil.TButton",
                command=lambda t=t_: odeme_al(t)).pack(anchor="e", before=t_.master)
 yenile()
+
+IADE_SUTUN = ("Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Fiyat", "Kapora", "İade Nedeni", "Reddeden")
+
+def iade_satirlari(liste):
+    return [(r["id"], (trt(r["tarih"]), r.get("ad") or "", r.get("tel") or "", r.get("model") or "",
+                       r.get("ariza") or "", tl(float(r["fiyat"])) if r.get("fiyat") else "-",
+                       tl(float(r.get("kapora") or 0)), r["neden"], r.get("reddeden") or "")) for r in liste]
+
+def iade_nedeni(ad):
+    neden = simpledialog.askstring("İade Nedeni", f"{ad} reddediliyor. İade nedenini yazın:", parent=pencere)
+    if neden is not None and not neden.strip():
+        messagebox.showerror("Hata", "İade nedeni boş olamaz.")
+    return (neden or "").strip()
+
+# ---------- İADE ----------
+s_iade = ttk.Frame(defter, padding=10)
+defter.insert(s_profil, s_iade, text="İade")
+iade_olay = queue.Queue()
+ttk.Button(s_iade, text="Yenile", command=lambda: iade_arka()).pack(anchor="w")
+iade_bilgi = ttk.Label(s_iade)
+iade_bilgi.pack(anchor="w")
+t_iade = tablo(s_iade, IADE_SUTUN)
+t_iade.column("İade Nedeni", width=300)
+
+def iade_arka(no=None, neden=None):
+    def calis():
+        try:
+            bulut_giris()
+            if no is not None:
+                if istek("POST", "/rest/v1/rpc/iade_et", {"no": no, "neden": neden}):
+                    iade_olay.put(("silindi", no))
+                else:
+                    iade_olay.put(("hata", "Kayıt internette bulunamadı; başka cihazda işlenmiş olabilir."))
+            iade_olay.put(("liste", istek("POST", "/rest/v1/rpc/iade_listesi", {})))
+        except Exception as hata:
+            iade_olay.put(("hata" if no is not None else "bilgi", f"İade işlemi yapılamadı: {hata}"))
+    threading.Thread(target=calis, daemon=True).start()
+
+def iade_reddet(t):
+    if not t.selection():
+        return messagebox.showinfo("Reddet", "Önce bekleyen bir kayıt seçin.")
+    iade_reddet_no(int(t.selection()[0]), t.item(t.selection()[0], "values")[2])
+
+def iade_reddet_no(no, ad):
+    if no < 0:
+        return messagebox.showinfo("Reddet", "Kayıt henüz internete gönderilmedi, biraz sonra tekrar deneyin.")
+    if not giris_bilgisi():
+        return messagebox.showerror("Reddet", "Önce Hakkında sekmesinden çevrimiçi giriş yapın.")
+    neden = iade_nedeni(ad)
+    if neden:
+        iade_arka(no, neden)
+
+iade_tum = []
+
+def iade_listele(*_):
+    """İndirilen iade listesini arama kutusuna göre gösterir (ad, telefon, model, neden)."""
+    q = iade_ara.get()
+    parcalar, rakam = q.casefold().split(), re.sub(r"\D", "", q)
+    bulunan = [r for r in iade_tum
+               if all(p in f"{r.get('ad')} {r.get('tel')} {r.get('model')} {r.get('neden')}".casefold() for p in parcalar)
+               or (len(rakam) >= 4 and rakam in re.sub(r"\D", "", r.get("tel") or ""))]
+    doldur(t_iade, iade_satirlari(bulunan))
+    iade_bilgi.config(text=f"{len(bulunan)} iade kaydı")
+
+iade_ust = ttk.Frame(s_iade)
+iade_ust.pack(fill="x", before=t_iade.master)
+ttk.Label(iade_ust, text="🔎  Ara (ad, telefon, model, neden):").pack(side="left")
+iade_ara = ttk.Entry(iade_ust, width=35)
+iade_ara.pack(side="left", padx=8)
+iade_ara.bind("<KeyRelease>", iade_listele)
+
+def iade_izle():
+    while not iade_olay.empty():
+        tur, veri_ = iade_olay.get()
+        if tur == "liste":
+            iade_tum[:] = veri_
+            iade_listele()
+        elif tur == "silindi":
+            if kimlik_degisti.get(onaylanan, onaylanan) == veri_:
+                temizle()
+            with db:
+                db.execute("DELETE FROM bekleyen WHERE id=?", (veri_,))
+            bekleyenleri_goster()
+            client_listele()
+            defter.select(s_iade)
+        elif tur == "bilgi":
+            iade_bilgi.config(text=veri_[:150])
+        else:
+            messagebox.showerror("İade", veri_[:300])
+    pencere.after(500, iade_izle)
+
+def iade_dongu():
+    if giris_bilgisi():
+        iade_arka()
+    pencere.after(30000, iade_dongu)
+
+ttk.Button(client_cerceve, text="Reddet", command=lambda: iade_reddet(t_client)).pack(
+    anchor="w", before=client_cerceve.winfo_children()[0])
+iade_izle()
+iade_dongu()
+
+# ---------- CLIENT KAYITLARI: PIN, YAZDIR, REDDET (ayrı Client programıyla aynı) ----------
+PIN_DOSYA = os.path.join(AYAR_KLASORU, "client_pin.txt")
+pin_durum = {"ozet": oku(PIN_DOSYA), "sayi": 0, "bitis": 0.0}
+pin_gelen = queue.Queue()
+
+def pin_indir():
+    def calis():
+        try:
+            bulut_giris()
+            pin_gelen.put(istek("POST", "/rest/v1/rpc/client_pin_al", {}) or "")
+        except Exception:
+            pass  # internet yoksa son bilinen PIN geçerli
+    if giris_bilgisi():
+        threading.Thread(target=calis, daemon=True).start()
+
+kilit_ekrani = tk.Frame(s_ckayit, bg="white")
+kilit_orta = tk.Frame(kilit_ekrani, bg="white")
+kilit_orta.pack(pady=60)
+kilit_baslik = tk.Label(kilit_orta, bg="white", font=("Segoe UI", 14, "bold"))
+kilit_baslik.pack(pady=(0, 10))
+dort_rakam = (pencere.register(lambda yeni: len(yeni) <= 4 and (yeni == "" or yeni.isdigit())), "%P")
+pin_giris = tk.Entry(kilit_orta, width=8, show="●", justify="center", font=("Segoe UI", 22), relief="flat",
+                     bg="#F1F5F9", highlightthickness=2, highlightbackground="#CBD5E1", highlightcolor=MAVI,
+                     validate="key", validatecommand=dort_rakam)
+pin_giris.pack()
+pin_uyari = tk.Label(kilit_orta, bg="white", fg="#DC2626")
+pin_uyari.pack(pady=6)
+
+def kilit_baslik_yaz():
+    kilit_baslik.config(text="🔒  PIN girin" if pin_durum["ozet"] else "PIN henüz belirlenmedi (Administrator belirler)")
+
+def kilitle(*_):
+    """Sekmeden her çıkışta ve girişte yeniden kilitlenir."""
+    pin_giris.delete(0, "end")
+    pin_uyari.config(text="")
+    t_ckayit.selection_set([])
+    kilit_baslik_yaz()
+    kilit_ekrani.place(x=0, y=0, relwidth=1, relheight=1)
+    kilit_ekrani.lift()
+    if defter.select() == str(s_ckayit):
+        pin_indir()
+        pin_giris.focus_set()
+
+def pin_onayla(*_):
+    pin = pin_giris.get()
+    if time.monotonic() < pin_durum["bitis"]:
+        return pin_uyari.config(text="Çok fazla hatalı deneme. 30 saniye bekleyin.")
+    if len(pin) != 4:
+        return pin_uyari.config(text="PIN 4 rakam olmalı.")
+    if not pin_durum["ozet"]:
+        pin_indir()
+        return pin_uyari.config(text="Administrator PIN belirleyince burada açılır.")
+    if hashlib.sha256(("doctor-mobile:" + pin).encode()).hexdigest() != pin_durum["ozet"]:
+        pin_giris.delete(0, "end")
+        pin_durum["sayi"] += 1
+        if pin_durum["sayi"] >= 5:
+            pin_durum.update(sayi=0, bitis=time.monotonic() + 30)
+        return pin_uyari.config(text="PIN yanlış.")
+    pin_durum["sayi"] = 0
+    kilit_ekrani.place_forget()
+    ck_ara.focus_set()
+
+def pin_izle():
+    while not pin_gelen.empty():
+        pin_durum["ozet"] = pin_gelen.get()
+        yaz_dosya(PIN_DOSYA, pin_durum["ozet"])
+        kilit_baslik_yaz()
+    pencere.after(500, pin_izle)
+
+def ck_secili():
+    secili = t_ckayit.selection()
+    if not secili:
+        messagebox.showinfo("Kayıt", "Önce tablodan bir kayıt seçin.")
+        return None
+    return secili[0]
+
+def ck_yazdir():
+    secili = ck_secili()
+    if not secili:
+        return
+    tablo_adi = "bekleyen" if secili[0] == "b" else "kayit"
+    r = db.execute(f"SELECT id,tarih,ad,tel,model,ariza,malzeme,sifre,desen FROM {tablo_adi} WHERE id=?",
+                   (secili[1:],)).fetchone()
+    if not r:
+        return ck_listele()
+    k = {a: x or "" for a, x in zip(("no", "tarih", "ad", "tel", "model", "ariza", "malzeme", "sifre", "desen"), r)}
+    if r[0] < 0:
+        k["no"] = "-"
+    k["tarih"] = trt(k["tarih"])
+    fis_yazdir(k)
+
+def ck_reddet():
+    secili = ck_secili()
+    if not secili:
+        return
+    if secili[0] != "b":
+        return messagebox.showinfo("Reddet", "Yalnızca beklemedeki kayıtlar reddedilebilir.")
+    iade_reddet_no(int(secili[1:]), t_ckayit.item(secili, "values")[2])
+
+ck_alt = ttk.Frame(s_ckayit)
+ck_alt.pack(side="bottom", fill="x", pady=4, before=t_ckayit.master)
+ttk.Button(ck_alt, text="🖨  Seçili Kaydı Yazdır", style="Ana.TButton", command=ck_yazdir).pack(side="left")
+ttk.Button(ck_alt, text="Reddet", command=ck_reddet).pack(side="left", padx=6)
+pin_giris.bind("<Return>", pin_onayla)
+pin_giris.bind("<KP_Enter>", pin_onayla)
+ttk.Button(kilit_orta, text="Aç", command=pin_onayla, style="Ana.TButton").pack(fill="x")
+defter.bind("<<NotebookTabChanged>>", kilitle, add="+")
+kilitle()
+pin_indir()
+pin_izle()
 
 sip_izle()
 sip_dongu()

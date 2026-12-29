@@ -29,7 +29,7 @@ tbody tr.odendi td{background:#bbf7d0}
 <label>E-posta<input id="eposta" type="email"></label><label>Şifre<input id="sifre" type="password"></label>
 <p><button class="ana" id="girbtn">Giriş yap</button></p></div>
 <div id="uyg" hidden>
-<nav><button data-s="client" hidden>Müşteri kaydı</button><button data-s="kayitlarim" hidden>Müşteri kayıtları</button><button data-s="yeni" class="on">Yeni kayıt</button><button data-s="liste">Kayıtlar</button><button data-s="rapor">Raporlar</button><button data-s="odeme">Ödemeler</button><button data-s="profil">Profilim</button><button data-s="siparis" hidden>Sipariş formu</button><button data-s="siparisler">Siparişler</button></nav>
+<nav><button data-s="client" hidden>Müşteri kaydı</button><button data-s="kayitlarim" hidden>Müşteri kayıtları</button><button data-s="yeni" class="on">Yeni kayıt</button><button data-s="liste">Kayıtlar</button><button data-s="rapor">Raporlar</button><button data-s="odeme">Ödemeler</button><button data-s="profil">Profilim</button><button data-s="siparis" hidden>Sipariş formu</button><button data-s="siparisler">Siparişler</button><button data-s="iade">İade</button></nav>
 <main>
 <section id="yeni" class="on"><form id="form">
 <div class="k"><h3>Müşteri bilgileri</h3><div class="g">
@@ -56,6 +56,7 @@ tbody tr.odendi td{background:#bbf7d0}
 <section id="profil"><div class="k" id="pinkart" hidden><h3>🔒 Client PIN’i</h3><label>Yeni PIN (4 rakam)<input id="pinyeni" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></label><label>Yeni PIN (tekrar)<input id="pintekrar" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></label><p><button type="button" id="pindegis">PIN’i kaydet</button></p></div><h3 id="kimlik"></h3><div class="k" id="sifrekart"><h3>Şifremi değiştir</h3><label>Yeni şifre<input type="password" id="yeni1"></label><label>Yeni şifre (tekrar)<input type="password" id="yeni2"></label><p><button id="sdegis">Şifreyi değiştir</button></p></div><div class="k"><h3>🖨 Fiş yazıcısı</h3><label>Kağıt genişliği<select id="kagit"><option value="30x40">30×40 mm etiket</option><option value="40x30">40×30 mm etiket</option><option value="50">50 mm rulo</option><option value="58">58 mm</option><option value="80">80 mm</option></select></label><p><button type="button" id="deneme">Deneme fişi yazdır</button></p></div><p><button id="gecis" hidden>⇄ Administrator'a geç</button> <button id="cikis">⏻ Çıkış yap</button></p></section>
 <section id="siparis"><form id="sform" class="k"><h3>🛒 Sipariş formu</h3><div class="g"><label>Tarih<input name="tarih" type="date" required></label><label>Müşteri adı<input name="ad" required></label><label>Telefon numarası<input name="tel" inputmode="numeric"></label><label>Telefon modeli<input name="model" list="modeller"></label><label>Arızalı ürün<input name="urun"></label><label>Müşteri fiyatı (TL)<input name="fiyat" inputmode="decimal" required></label><label>Kapora (TL)<input name="kapora" inputmode="decimal"></label></div><h3 id="skalan" style="color:#b91c1c"></h3><button class="ana" style="width:100%">Siparişi gönder</button></form><div class="k t" id="siplistem"></div></section>
 <section id="siparisler"><div class="k t" id="sipyeni"></div><div class="k t" id="sipbekle"></div></section>
+<section id="iade"><input id="iara" placeholder="Ad, telefon, model veya iade nedeni ara"><div class="k t" id="iadeliste"></div></section>
 </main>
 <div id="paylas" class="k" hidden style="position:fixed;bottom:8px;left:8px;right:8px;border:3px solid #f07800;z-index:9"><b id="dosyaadi"></b> hazır<p><button class="ana" id="wp">WhatsApp ile paylaş</button> <button id="indir">İndir</button> <button class="sil" id="kapat">Kapat</button></p></div></div>
 <div id="fis"></div>
@@ -443,6 +444,7 @@ function listele(onayHatasi) {
     const l = liste.map((b, i) => [b, i]).filter(([b]) => uyar(b));
     $(yer).innerHTML = `<h3>${baslik} (${l.length})</h3>` + tablo(["", "Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Müşteri fiyatı", "Personel", "Kapora", "Kalan"],
       l.map(([b, i]) => `<tr class="${Number(b.odendi) ? "odendi" : ""}"><td><button type="button" onclick="kayitYazdir('${kaynak}',${i})">🖨 Yazdır</button>` +
+        (kaynak === "M" && b.id ? ` <button type="button" class="sil" onclick="reddet(${+b.id})">Reddet</button>` : "") +
         (kaynak === "N" && !Number(b.odendi) ? ` <button type="button" class="ana" onclick="odemeAl(${+b.id})">Ödeme alındı</button>` : "") + "</td>" +
         [b.tarih, b.ad, b.tel, b.model, b.ariza, b.fiyat ? tl(b.fiyat) : "-", b.personel, ...kk(b)].map(x => `<td>${esc(x)}</td>`).join("") + "</tr>"));
   };
@@ -487,7 +489,6 @@ async function onayla(id) {
   for (const a of ["tarih", "ad", "tel", "model", "ariza", "malzeme", "sifre", "desen"]) F[a].value = b[a] ?? "";
   F.tel.value ||= "+90 5"; if (b.fiyat) F.fiyat.value = String(b.fiyat).replace(".", ","); F.ciz(); ac("yeni"); F.usd.focus();
 }
-async function reddet(id) { if (confirm("Bekleyen kayıt silinsin mi?")) { hata(await sb.from("bekleyen").delete().eq("id", id)); if (onaylanan === id) await temizle(); await bekleyenler(); } }
 $("#sdegis").onclick = async () => {
   if (rol !== "admin") return;
   const a = $("#yeni1").value;
@@ -609,16 +610,41 @@ async function odemeAl(id) {
   if (rol === "client") await benimkiler(); else await yukle();
 }
 
+// ---- iade ----
+let IA = [];
+async function iadeler() {
+  const r = await sb.rpc("iade_listesi");
+  if (r.error) return void ($("#iadeliste").innerHTML = `<p>İade listesi alınamadı: ${esc(r.error.message)}</p>`);
+  IA = r.data; iadeCiz();
+}
+function iadeCiz() {
+  const q = $("#iara").value, sade = m => String(m ?? "").toLocaleLowerCase("tr"), parcalar = sade(q).split(/\s+/).filter(Boolean), rakam = q.replace(/\D/g, "");
+  const l = IA.filter(x => parcalar.every(p => sade(`${x.ad} ${x.tel} ${x.model} ${x.neden}`).includes(p)) ||
+    (rakam.length >= 4 && String(x.tel ?? "").replace(/\D/g, "").includes(rakam)));
+  $("#iadeliste").innerHTML = `<h3>İade kayıtları (${l.length})</h3>` + tablo(["Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Fiyat", "Kapora", "İade nedeni", "Reddeden"],
+    l.map(x => "<tr>" + [x.tarih, x.ad, x.tel, x.model, x.ariza, x.fiyat ? tl(x.fiyat) : "-", tl(x.kapora || 0), x.neden, x.reddeden].map(v => `<td>${esc(v)}</td>`).join("") + "</tr>"));
+}
+$("#iara").oninput = iadeCiz;
+async function reddet(id) {
+  const neden = prompt("İade nedenini yazın:");
+  if (neden === null) return;
+  if (!neden.trim()) return alert("İade nedeni boş olamaz.");
+  if (!hata(await sb.rpc("iade_et", {no: id, neden}))) return alert("Bu kayıt reddedilemedi: işlenmiş ya da başka bir hesap girmiş.");
+  if (rol === "client") await benimkiler();
+  else { if (onaylanan === id) await temizle(); await bekleyenler(); }
+  await iadeler(); ac("iade");
+}
 function ac(s) { kilitle(); document.querySelectorAll("section,nav button").forEach(e => e.classList.toggle("on", e.id === s || e.dataset.s === s)); }
 document.querySelectorAll("nav button").forEach(b => b.onclick = async () => { ac(b.dataset.s); if (rol === "admin" && b.dataset.s !== "yeni") await yukle();
-  if (b.dataset.s.startsWith("sipari")) await siparisYukle(); });
+  if (b.dataset.s.startsWith("sipari")) await siparisYukle();
+  if (b.dataset.s === "iade") await iadeler(); });
 async function basla() {
   rol = hata(await sb.rpc("rolum"));
   if (!rol) { await sb.auth.signOut(); return alert("Bu hesabın yetkisi yok."); }
   $("#giris").hidden = true; $("#uyg").hidden = false; cTemizle();
   $("#kimlik").textContent = "Giriş yapan: " + (rol === "client" ? "Client" : "Administrator");
   if (rol === "client") {
-    document.querySelectorAll("nav button").forEach(b => b.hidden = !["client", "kayitlarim", "siparis", "profil"].includes(b.dataset.s));
+    document.querySelectorAll("nav button").forEach(b => b.hidden = !["client", "kayitlarim", "siparis", "iade", "profil"].includes(b.dataset.s));
     $("#sifrekart").remove(); $("#gecis").hidden = false; pinAl();
     await benimkiler(); setInterval(benimkiler, 5000);
     sipTemizle(); await siparisYukle(); setInterval(siparisYukle, 20000);

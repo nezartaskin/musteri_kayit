@@ -2,7 +2,7 @@
 import csv, hashlib, io, json, os, queue, re, subprocess, sys, threading, time
 import urllib.error, urllib.request
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, simpledialog
 from datetime import date, datetime
 try:
     from surum import SURUM, REPO  # GitHub derlemesi oluşturur
@@ -1087,6 +1087,98 @@ ttk.Button(onay_cerceve, text="✔ Ödeme Alındı", style="Yesil.TButton", comm
     anchor="e", pady=(0, 4), before=onay_cerceve.winfo_children()[0])
 odeme_izle()
 
+IADE_SUTUN = ("Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Fiyat", "Kapora", "İade Nedeni", "Reddeden")
+
+def iade_satirlari(liste):
+    return [(r["id"], (trt(r["tarih"]), r.get("ad") or "", r.get("tel") or "", r.get("model") or "",
+                       r.get("ariza") or "", tl(float(r["fiyat"])) if r.get("fiyat") else "-",
+                       tl(float(r.get("kapora") or 0)), r["neden"], r.get("reddeden") or "")) for r in liste]
+
+def iade_nedeni(ad):
+    neden = simpledialog.askstring("İade Nedeni", f"{ad} reddediliyor. İade nedenini yazın:", parent=pencere)
+    if neden is not None and not neden.strip():
+        messagebox.showerror("Hata", "İade nedeni boş olamaz.")
+    return (neden or "").strip()
+
+# ---------- İADE ----------
+s_iade = ttk.Frame(defter, padding=(14, 6))
+defter.insert(s_ayar, s_iade, text="İade")
+iade_olay = queue.Queue()
+ttk.Button(s_iade, text="Yenile", command=lambda: iade_arka()).pack(anchor="w")
+iade_bilgi = ttk.Label(s_iade)
+iade_bilgi.pack(anchor="w")
+t_iade = tablo(s_iade, IADE_SUTUN)
+t_iade.column("İade Nedeni", width=300)
+
+def iade_arka(no=None, neden=None):
+    def calis():
+        try:
+            baglan()
+            if no is not None:
+                if istek("POST", "/rest/v1/rpc/iade_et", {"no": no, "neden": neden}, sure=8):
+                    iade_olay.put(("silindi", no))
+                else:
+                    iade_olay.put(("hata", "Bu kayıt reddedilemedi: işlenmiş ya da başka bir hesap girmiş."))
+            iade_olay.put(("liste", istek("POST", "/rest/v1/rpc/iade_listesi", {}, sure=8)))
+        except Exception as hata:
+            iade_olay.put(("hata" if no is not None else "bilgi", f"İade işlemi yapılamadı: {hata}"))
+    threading.Thread(target=calis, daemon=True).start()
+
+def iade_reddet():
+    r = gosterilen[t_bekleyen].get(t_bekleyen.selection()[0]) if t_bekleyen.selection() else None
+    if not r:
+        return messagebox.showinfo("Reddet", "Önce bekleyen bir kayıt seçin.")
+    if not r.get("id"):
+        return messagebox.showinfo("Reddet", "Kayıt henüz gönderilmedi, internet gelince tekrar deneyin.")
+    neden = iade_nedeni(r.get("ad"))
+    if neden:
+        iade_arka(r["id"], neden)
+
+iade_tum = []
+
+def iade_listele(*_):
+    """İndirilen iade listesini arama kutusuna göre gösterir (ad, telefon, model, neden)."""
+    q = iade_ara.get()
+    parcalar, rakam = q.casefold().split(), re.sub(r"\D", "", q)
+    bulunan = [r for r in iade_tum
+               if all(p in f"{r.get('ad')} {r.get('tel')} {r.get('model')} {r.get('neden')}".casefold() for p in parcalar)
+               or (len(rakam) >= 4 and rakam in re.sub(r"\D", "", r.get("tel") or ""))]
+    doldur(t_iade, iade_satirlari(bulunan))
+    iade_bilgi.config(text=f"{len(bulunan)} iade kaydı")
+
+iade_ust = ttk.Frame(s_iade)
+iade_ust.pack(fill="x", before=t_iade.master)
+ttk.Label(iade_ust, text="🔎  Ara (ad, telefon, model, neden):").pack(side="left")
+iade_ara = ttk.Entry(iade_ust, width=35)
+iade_ara.pack(side="left", padx=8)
+iade_ara.bind("<KeyRelease>", iade_listele)
+
+def iade_izle():
+    while not iade_olay.empty():
+        tur, gelen = iade_olay.get()
+        if tur == "liste":
+            iade_tum[:] = gelen
+            iade_listele()
+        elif tur == "silindi":
+            veri["bekleyen"] = [r for r in veri["bekleyen"] if r.get("id") != gelen]
+            listele()
+            uyandir.set()
+            defter.select(s_iade)
+        elif tur == "bilgi":
+            iade_bilgi.config(text=gelen[:150])
+        else:
+            messagebox.showerror("İade", gelen[:300])
+    pencere.after(500, iade_izle)
+
+def iade_dongu():
+    if ayar.get("yenileme"):
+        iade_arka()
+    pencere.after(30000, iade_dongu)
+
+ttk.Button(bek_cerceve, text="Reddet", command=iade_reddet).pack(anchor="w", before=bek_cerceve.winfo_children()[0])
+iade_izle()
+iade_dongu()
+
 # Giriş
 def giris_penceresi():
     d = tk.Toplevel(pencere, bg="white", padx=40, pady=24)
@@ -1143,7 +1235,7 @@ def cikis():
         oturum.update(jeton=None, son=0)
         ac()
 
-ttk.Button(baslik, text="Çıkış Yap", command=cikis).pack(side="right")
+ttk.Button(baslik, text="⏻  Çıkış Yap", command=cikis).pack(side="right")
 durum.pack(side="right", padx=12)
 
 def sonuc_izle():
