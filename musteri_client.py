@@ -1180,7 +1180,6 @@ def iade_dongu():
         iade_arka()
     pencere.after(30000, iade_dongu)
 
-ttk.Button(bek_cerceve, text="Reddet", command=iade_reddet).pack(anchor="w", before=bek_cerceve.winfo_children()[0])
 iade_izle()
 iade_dongu()
 

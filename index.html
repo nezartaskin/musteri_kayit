@@ -448,7 +448,7 @@ function benimListele(onayHatasi) {
     const l = liste.map((b, i) => [b, i]).filter(([b]) => uyar(b) && !(kaynak === "N" && $("#mborc").checked && Number(b.odendi)));
     $(yer).innerHTML = `<h3>${baslik} (${l.length})</h3>` + tablo(["", "Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Müşteri fiyatı", "Personel", "Kapora", "Kalan"],
       l.map(([b, i]) => `<tr class="${Number(b.odendi) ? "odendi" : ""}"><td><button type="button" onclick="kayitYazdir('${kaynak}',${i})">🖨 Yazdır</button>` +
-        (kaynak === "M" && b.id ? ` <button type="button" class="sil" onclick="reddet(${+b.id})">Reddet</button>` : "") +
+       
         (kaynak === "N" && !Number(b.odendi) ? ` <button type="button" class="ana" onclick="odemeAl(${+b.id})">Ödeme alındı</button>` : "") + "</td>" +
         [b.tarih, b.ad, b.tel, b.model, b.ariza, b.fiyat ? tl(b.fiyat) : "-", b.personel, ...kk(b)].map(x => `<td>${esc(x)}</td>`).join("") + "</tr>"));
   };

@@ -2532,8 +2532,6 @@ def iade_dongu():
         iade_arka()
     pencere.after(30000, iade_dongu)
 
-ttk.Button(client_cerceve, text="Reddet", command=lambda: iade_reddet(t_client)).pack(
-    anchor="w", before=client_cerceve.winfo_children()[0])
 iade_izle()
 iade_dongu()
 
@@ -2639,7 +2637,6 @@ def ck_reddet():
 ck_alt = ttk.Frame(s_ckayit)
 ck_alt.pack(side="bottom", fill="x", pady=4, before=t_ckayit.master)
 ttk.Button(ck_alt, text="🖨  Seçili Kaydı Yazdır", style="Ana.TButton", command=ck_yazdir).pack(side="left")
-ttk.Button(ck_alt, text="Reddet", command=ck_reddet).pack(side="left", padx=6)
 pin_giris.bind("<Return>", pin_onayla)
 pin_giris.bind("<KP_Enter>", pin_onayla)
 ttk.Button(kilit_orta, text="Aç", command=pin_onayla, style="Ana.TButton").pack(fill="x")
