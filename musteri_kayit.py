@@ -1,5 +1,5 @@
 import csv, hashlib, hmac, io, json, os, queue, re, smtplib, sqlite3, ssl, subprocess, sys, threading, time, webbrowser, zipfile
-import urllib.request
+import urllib.error, urllib.request
 from email.message import EmailMessage
 try:
     from surum import SURUM, REPO  # GitHub derlemesi oluşturur
@@ -2011,8 +2011,15 @@ def istek(yontem, yol, veri=None, sure=30):
         basliklar["Authorization"] = "Bearer " + oturum["jeton"]
     r = urllib.request.Request(BULUT_URL + yol, method=yontem, headers=basliklar,
                                data=None if veri is None else json.dumps(veri).encode())
-    with urllib.request.urlopen(r, timeout=sure) as c:
-        return json.loads(c.read() or "null")
+    try:
+        with urllib.request.urlopen(r, timeout=sure) as c:
+            return json.loads(c.read() or "null")
+    except urllib.error.HTTPError as e:  # sunucunun açıklamasını da göster
+        raise RuntimeError(f"Sunucu hatası {e.code}: {e.read().decode('utf-8', 'replace')[:200]}")
+
+def tam_sayi(satir):
+    """Sunucuda smallint olan sütunlar 0.0 değil 0 gitmeli (yoksa HTTP 400)."""
+    return {a: int(d) if a in ("odendi", "onayli") and d is not None else d for a, d in satir.items()}
 
 def bulut_giris():
     if time.time() < oturum["son"]:
@@ -2061,9 +2068,9 @@ def bulut_esitle(yol):
             r = vt.execute(f"SELECT {','.join(alanlar)} FROM {t} WHERE id=?", (kid,)).fetchone()
             yeni_id = None
             if kid < 0 and r:
-                yeni_id = istek("POST", f"/rest/v1/{t}", dict(zip(alanlar, r)))[0]["id"]
+                yeni_id = istek("POST", f"/rest/v1/{t}", tam_sayi(dict(zip(alanlar, r))))[0]["id"]
             elif kid > 0 and r:
-                if not istek("PATCH", f"/rest/v1/{t}?id=eq.{kid}", dict(zip(alanlar, r))):
+                if not istek("PATCH", f"/rest/v1/{t}?id=eq.{kid}", tam_sayi(dict(zip(alanlar, r)))):
                     degisti = True  # başka cihazda silinmiş
             elif kid > 0:
                 istek("DELETE", f"/rest/v1/{t}?id=eq.{kid}")
