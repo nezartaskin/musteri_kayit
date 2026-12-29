@@ -769,11 +769,11 @@ alt.pack(side="bottom", fill="x", pady=4)
 SUTUN = ("Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Müşteri Fiyatı", "Personel")
 bek_cerceve = ttk.LabelFrame(liste_icerik, text="Onay Bekleyenler", padding=6)
 bek_cerceve.pack(fill="x", pady=(6, 0))
-t_bekleyen = tablo(bek_cerceve, SUTUN)
+t_bekleyen = tablo(bek_cerceve, SUTUN + ("Kapora", "Kalan"))
 t_bekleyen.configure(height=4)
 onay_cerceve = ttk.LabelFrame(liste_icerik, text="Onaylanan Müşteri Kayıtları", padding=6)
 onay_cerceve.pack(fill="both", expand=True, pady=(6, 0))
-t_onayli = tablo(onay_cerceve, SUTUN)
+t_onayli = tablo(onay_cerceve, SUTUN + ("Kapora", "Kalan"))
 t_onayli.configure(height=5)
 gosterilen = {}
 
@@ -796,8 +796,14 @@ def listele(*_):
             gosterilen[t][kimlik] = r
             satirlar.append((kimlik, (trt(r["tarih"]), r.get("ad") or "", r.get("tel") or "", r.get("model") or "",
                                       r.get("ariza") or "", tl(float(r["fiyat"])) if r.get("fiyat") else "-",
-                                      r.get("personel") or "")))
+                                      r.get("personel") or "",
+                                      tl(float(r.get("kapora") or 0)) if r.get("fiyat") else "-",
+                                      "Alındı ✓" if r.get("odendi") else
+                                      tl(float(r["fiyat"]) - float(r.get("kapora") or 0)) if r.get("fiyat") else "-")))
         doldur(t, satirlar)
+        for kimlik, r in gosterilen[t].items():
+            if r.get("odendi"):
+                t.item(kimlik, tags=("odendi",))
         t.selection_set([i for i in secili if t.exists(i)])
         cerceve.config(text=f"{ad} ({len(satirlar)})")
 
@@ -1044,6 +1050,42 @@ ttk.Button(s_siparis, text="Siparişi Gönder", command=sip_kaydet, style="Yesil
 sip_durum.pack(pady=4)
 sip_temizle()
 sip_izle()
+
+# ---------- ÖDEME ALINDI ----------
+odeme_sonuc = queue.Queue()
+for t_ in (t_bekleyen, t_onayli):
+    t_.tag_configure("odendi", background="#BBF7D0")
+
+def odeme_al():
+    r = gosterilen[t_onayli].get(t_onayli.selection()[0]) if t_onayli.selection() else None
+    if not r:
+        return messagebox.showinfo("Ödeme", "Önce onaylanan kayıtlardan birini seçin.")
+    if r.get("odendi") or not messagebox.askyesno("Ödeme", f"{r.get('ad')} için ödeme alındı mı?"):
+        return
+
+    def is_():
+        try:
+            baglan()
+            istek("POST", "/rest/v1/rpc/odeme_alindi", {"no": r["id"]}, sure=8)
+            odeme_sonuc.put((r, None))
+        except Exception as hata:
+            odeme_sonuc.put((r, str(hata)))
+    threading.Thread(target=is_, daemon=True).start()
+
+def odeme_izle():
+    while not odeme_sonuc.empty():
+        r, hata = odeme_sonuc.get()
+        if hata:
+            messagebox.showerror("Ödeme kaydedilemedi", hata[:300])
+        else:
+            r["odendi"] = 1
+            listele()
+            uyandir.set()
+    pencere.after(400, odeme_izle)
+
+ttk.Button(onay_cerceve, text="✔ Ödeme Alındı", style="Yesil.TButton", command=odeme_al).pack(
+    anchor="e", pady=(0, 4), before=onay_cerceve.winfo_children()[0])
+odeme_izle()
 
 # Giriş
 def giris_penceresi():

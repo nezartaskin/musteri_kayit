@@ -22,6 +22,7 @@ button{border-radius:999px}nav button{border-radius:0}.gizli,#fis{display:none}
 @media print{body>*{display:none!important}body>#fis{display:block!important;font-size:12px;color:#000;background:#fff;text-align:center}@page{margin:0}}
 .cg{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:start}.dikey label{display:block;margin-bottom:6px}
 @media(max-width:640px){.cg{grid-template-columns:1fr}}
+tbody tr.odendi td{background:#bbf7d0}
 </style></head><body>
 <header>Doctor Mobile Kayıt</header>
 <div id="giris" style="max-width:340px;margin:30px auto" class="k">
@@ -130,7 +131,8 @@ function listele() {
   const q = $("#ara").value.toLocaleLowerCase("tr");
   const s = K.filter(k => `${k.ad} ${k.tel} ${k.model}`.toLocaleLowerCase("tr").includes(q)).slice(0, 200);
   $("#kayitlar").innerHTML = tablo(["", "Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Malzeme", "Şifre", "Desen", "Fiyat", "Maliyet", "Nezar", "Murat", "Kapora", "Kalan"],
-    s.map(k => `<tr><td><button onclick="duzenle(${+k.id})">Düzenle</button> <button class="sil" onclick="sil('kayit',${+k.id})">Sil</button></td>` +
+    s.map(k => `<tr class="${Number(k.odendi) ? "odendi" : ""}"><td><button onclick="duzenle(${+k.id})">Düzenle</button> <button class="sil" onclick="sil('kayit',${+k.id})">Sil</button>` +
+      (Number(k.kapora) && !Number(k.odendi) ? ` <button class="ana" onclick="odemeAl(${+k.id})">Ödeme alındı</button>` : "") + "</td>" +
       [k.tarih, k.ad, k.tel, k.model, k.ariza, k.malzeme, k.sifre, k.desen].map(x => `<td>${esc(x)}</td>`).join("") +
       `<td>${tl(k.fiyat)}</td><td>${tl(k.maliyet)}</td><td class="n">${tl(k.nezar)}</td><td class="m">${tl(k.murat)}</td><td>${Number(k.kapora) ? tl(k.kapora) : ""}</td><td>${Number(k.kapora) ? tl(k.fiyat - k.kapora) : ""}</td></tr>`)) +
     "<p>En fazla 200 kayıt gösterilir; eskileri aramayla bulun.</p>";
@@ -439,9 +441,10 @@ function listele(onayHatasi) {
     (rakam.length >= 4 && String(b.tel ?? "").replace(/\D/g, "").includes(rakam));
   const ciz = (yer, baslik, liste, kaynak) => {
     const l = liste.map((b, i) => [b, i]).filter(([b]) => uyar(b));
-    $(yer).innerHTML = `<h3>${baslik} (${l.length})</h3>` + tablo(["", "Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Müşteri fiyatı", "Personel"],
-      l.map(([b, i]) => `<tr><td><button type="button" onclick="kayitYazdir('${kaynak}',${i})">🖨 Yazdır</button></td>` +
-        [b.tarih, b.ad, b.tel, b.model, b.ariza, b.fiyat ? tl(b.fiyat) : "-", b.personel].map(x => `<td>${esc(x)}</td>`).join("") + "</tr>"));
+    $(yer).innerHTML = `<h3>${baslik} (${l.length})</h3>` + tablo(["", "Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Müşteri fiyatı", "Personel", "Kapora", "Kalan"],
+      l.map(([b, i]) => `<tr class="${Number(b.odendi) ? "odendi" : ""}"><td><button type="button" onclick="kayitYazdir('${kaynak}',${i})">🖨 Yazdır</button>` +
+        (kaynak === "N" && !Number(b.odendi) ? ` <button type="button" class="ana" onclick="odemeAl(${+b.id})">Ödeme alındı</button>` : "") + "</td>" +
+        [b.tarih, b.ad, b.tel, b.model, b.ariza, b.fiyat ? tl(b.fiyat) : "-", b.personel, ...kk(b)].map(x => `<td>${esc(x)}</td>`).join("") + "</tr>"));
   };
   ciz("#benim", "Onay bekleyenler", [...kuyrukOku(), ...M], "M");
   ciz("#onayli", "Onaylanan müşteri kayıtları", N, "N");
@@ -473,9 +476,9 @@ $("#kagit").value = localStorage.getItem("kagit2") || "30x40";
 $("#kagit").onchange = () => localStorage.setItem("kagit2", $("#kagit").value);
 async function bekleyenler() {
   B = hata(await sb.from("bekleyen").select("*").order("id"));
-  $("#bekleyen").innerHTML = `<h3>Bekleyen kayıtlar (${B.length})</h3>` + tablo(["", "Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Şifre", "Müşteri fiyatı", "Personel"],
+  $("#bekleyen").innerHTML = `<h3>Bekleyen kayıtlar (${B.length})</h3>` + tablo(["", "Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Şifre", "Müşteri fiyatı", "Personel", "Kapora", "Kalan"],
     B.map(b => `<tr><td><button class="ana" onclick="onayla(${+b.id})">Onayla</button> <button class="sil" onclick="reddet(${+b.id})">Reddet</button></td>` +
-      [b.tarih, b.ad, b.tel, b.model, b.ariza, b.sifre, b.fiyat ? tl(b.fiyat) : "-", b.personel].map(x => `<td>${esc(x)}</td>`).join("") + "</tr>"));
+      [b.tarih, b.ad, b.tel, b.model, b.ariza, b.sifre, b.fiyat ? tl(b.fiyat) : "-", b.personel, ...kk(b)].map(x => `<td>${esc(x)}</td>`).join("") + "</tr>"));
   $('[data-s="liste"]').textContent = `Kayıtlar (${B.length} bekliyor)`;
 }
 async function onayla(id) {
@@ -597,6 +600,13 @@ async function sipSil(id) { if (confirm("Sipariş silinsin mi?")) { hata(await s
 async function sipOnay(id) {  // bekleyen müşterilere taşır; kayıt, bekleyen onaylanınca oluşur
   if (!hata(await sb.rpc("siparis_bekleyene", {no: id}))) alert("Bu sipariş başka bir cihazda işlenmiş.");
   await siparisYukle(); await bekleyenler(); ac("liste");
+}
+
+const kk = b => { const kapora = Number(b.kapora || 0); return [b.fiyat ? tl(kapora) : "-", Number(b.odendi) ? "Alındı ✓" : b.fiyat ? tl(b.fiyat - kapora) : "-"]; };
+async function odemeAl(id) {
+  if (!confirm("Ödeme alındı mı?")) return;
+  hata(await sb.rpc("odeme_alindi", {no: id}));
+  if (rol === "client") await benimkiler(); else await yukle();
 }
 
 function ac(s) { kilitle(); document.querySelectorAll("section,nav button").forEach(e => e.classList.toggle("on", e.id === s || e.dataset.s === s)); }

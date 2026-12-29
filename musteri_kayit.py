@@ -559,7 +559,7 @@ ara.pack(side="left", padx=5)
 t_kayit = tablo(s_kayit, ("Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Malzeme", "Dolar", "Kur",
                           "Fiyat", "Nezar %", "Maliyet", "Kâr", "Nezar", "Murat", "Kapora", "Kalan"))
 
-for sutun in ("kapora", "kalan"):
+for sutun in ("kapora", "kalan", "odendi"):
     if sutun not in [c[1] for c in db.execute("PRAGMA table_info(kayit)")]:
         db.execute(f"ALTER TABLE kayit ADD COLUMN {sutun} REAL DEFAULT 0")
         db.commit()
@@ -575,6 +575,9 @@ def kayitlari_goster(*_):
                                     *((tl(kaporalar[r[0]]), tl((r[9] or 0) - kaporalar[r[0]]))
                                       if r[0] in kaporalar else ("", "")))))
     doldur(t_kayit, satirlar)
+    for (kimlik,) in db.execute("SELECT id FROM kayit WHERE odendi=1"):
+        if t_kayit.exists(str(kimlik)):
+            t_kayit.item(str(kimlik), tags=("odendi",))
 
 def duzenle():
     global duzenlenen, onaylanan
@@ -1681,6 +1684,7 @@ def client_listele():
     secili = t_client.selection()
     satirlar = [(r[0], ("Beklemede", trt(r[1]), *[x or "" for x in r[2:6]]))
                 for r in db.execute("SELECT id,tarih,ad,tel,model,ariza FROM bekleyen ORDER BY id>0, id DESC")]
+    satirlar = [(k, d + kapora_kalan(k)) for k, d in satirlar]
     doldur(t_client, satirlar)
     t_client.selection_set([i for i in secili if t_client.exists(i)])
     client_cerceve.config(text=f"Onay Bekleyen Kayıtlarım ({len(satirlar)})")
@@ -1712,10 +1716,19 @@ t_bekleyen = tablo(bek_cerceve, ("Durum", "Tarih", "Müşteri", "Telefon", "Mode
 t_bekleyen.configure(height=4)
 t_bekleyen.master.pack_configure(expand=False)
 
+def kapora_kalan(kimlik):
+    if "kapora" not in [c[1] for c in db.execute("PRAGMA table_info(bekleyen)")]:
+        return ("", "")
+    r = db.execute("SELECT fiyat, kapora FROM bekleyen WHERE id=?", (kimlik,)).fetchone()
+    if not r or not r[0]:
+        return ("", "")
+    return (tl(r[1] or 0), tl(float(r[0]) - (r[1] or 0)))
+
 def bekleyenleri_goster():
     secili = t_bekleyen.selection()
     satirlar = [(r[0], ("Beklemede", trt(r[1]), *[x or "" for x in r[2:11]]))
                 for r in db.execute("SELECT * FROM bekleyen ORDER BY id<0, id")]
+    satirlar = [(k, d + kapora_kalan(k)) for k, d in satirlar]
     doldur(t_bekleyen, satirlar)
     t_bekleyen.selection_set([i for i in secili if t_bekleyen.exists(i)])
     bek_cerceve.config(text=f"Bekleyen Kayıtlar ({len(satirlar)})")
@@ -1947,7 +1960,7 @@ BULUT_DOSYASI = os.path.join(AYAR_KLASORU, "bulut.key")
 if "kapora" not in [c[1] for c in db.execute("PRAGMA table_info(bekleyen)")]:
     db.execute("ALTER TABLE bekleyen ADD COLUMN kapora REAL DEFAULT 0")
     db.commit()
-SUTUNLAR = {"kayit": "tarih,ad,tel,model,ariza,malzeme,usd,kur,fiyat,yuzde,maliyet,kar,nezar,murat,sifre,desen,personel,onayli,kapora,kalan".split(","),
+SUTUNLAR = {"kayit": "tarih,ad,tel,model,ariza,malzeme,usd,kur,fiyat,yuzde,maliyet,kar,nezar,murat,sifre,desen,personel,onayli,kapora,kalan,odendi".split(","),
             "odeme": "tarih,tutar,aciklama".split(","),
             "bekleyen": "tarih,ad,tel,model,ariza,malzeme,sifre,desen,fiyat,personel,kapora".split(",")}
 METIN = {"tarih", "ad", "tel", "model", "ariza", "malzeme", "aciklama", "sifre", "desen", "personel"}
@@ -2347,17 +2360,25 @@ def ck_listele(*_):
     """Client'tan gelen kayıtlar: onay bekleyenler ve onaylananlar. Maliyet ve paylar gösterilmez."""
     aranan = ck_ara.get().casefold().split()
     satirlar = []
-    for durum_, sorgu in (("Beklemede", "SELECT tarih,ad,tel,model,ariza,fiyat,personel FROM bekleyen ORDER BY id DESC"),
-                          ("Onaylandı", "SELECT tarih,ad,tel,model,ariza,fiyat,personel FROM kayit "
-                                        "WHERE onayli=1 ORDER BY tarih DESC, id DESC")):
+    for durum_, on, sorgu in (
+            ("Beklemede", "b", "SELECT id,tarih,ad,tel,model,ariza,fiyat,personel,0,0 FROM bekleyen ORDER BY id DESC"),
+            ("Onaylandı", "k", "SELECT id,tarih,ad,tel,model,ariza,fiyat,personel,kapora,odendi FROM kayit "
+                               "WHERE onayli=1 ORDER BY tarih DESC, id DESC")):
         for r in db.execute(sorgu):
-            metin = f"{r[1]} {r[2]} {r[3]}".casefold()
+            metin = f"{r[2]} {r[3]} {r[4]}".casefold()
             if all(p in metin for p in aranan):
-                satirlar.append((len(satirlar), (durum_, trt(r[0]), r[1], r[2] or "", r[3] or "", r[4] or "",
-                                                 tl(r[5]) if r[5] else "-", r[6] or "")))
+                if on == "b":
+                    para = kapora_kalan(r[0])
+                else:
+                    para = (tl(r[8] or 0), "Alındı ✓" if r[9] else tl((r[6] or 0) - (r[8] or 0)))
+                satirlar.append((f"{on}{r[0]}", (durum_, trt(r[1]), r[2], r[3] or "", r[4] or "", r[5] or "",
+                                                 tl(r[6]) if r[6] else "-", r[7] or "", *para)))
     if satirlar != ck_son:  # değişmediyse kaydırma konumu korunur
         ck_son[:] = satirlar
         doldur(t_ckayit, satirlar)
+        for kimlik, degerler in satirlar:
+            if degerler[-1] == "Alındı ✓":
+                t_ckayit.item(kimlik, tags=("odendi",))
         ck_sayi.config(text=f"{len(satirlar)} kayıt")
 
 def ck_izle():
@@ -2367,6 +2388,34 @@ def ck_izle():
 ck_ara.bind("<KeyRelease>", ck_listele)
 defter.hide(s_ckayit)  # yalnızca Client ekranında görünür
 ck_izle()
+
+# ---------- KAPORA, KALAN VE ÖDEME ALINDI ----------
+def sutun_ekle(t, yeni):
+    sutunlar = list(t["columns"]) + yeni
+    t.config(columns=sutunlar)
+    for s_ in sutunlar:
+        t.heading(s_, text=s_)
+        t.column(s_, width=95)
+
+for t_ in (t_bekleyen, t_client, t_ckayit):
+    sutun_ekle(t_, ["Kapora", "Kalan"])
+for t_ in (t_kayit, t_ckayit):
+    t_.tag_configure("odendi", background="#BBF7D0")
+
+def odeme_al(t):
+    secili = t.selection()[0].lstrip("k") if t.selection() else ""
+    if not secili.lstrip("-").isdigit():
+        return messagebox.showinfo("Ödeme", "Önce onaylanmış bir müşteri kaydı seçin.")
+    if messagebox.askyesno("Ödeme", "Bu kaydın ödemesi alındı mı?"):
+        with db:
+            db.execute("UPDATE kayit SET odendi=1 WHERE id=?", (int(secili),))
+        yenile()
+        ck_listele()
+
+for kutu_, t_ in ((s_kayit, t_kayit), (s_ckayit, t_ckayit)):
+    ttk.Button(kutu_, text="✔ Ödeme Alındı", style="Yesil.TButton",
+               command=lambda t=t_: odeme_al(t)).pack(anchor="e", before=t_.master)
+yenile()
 
 sip_izle()
 sip_dongu()
