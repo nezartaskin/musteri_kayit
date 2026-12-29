@@ -1143,7 +1143,7 @@ def cikis():
         oturum.update(jeton=None, son=0)
         ac()
 
-ttk.Button(baslik, text="⏻  Çıkış Yap", command=cikis).pack(side="right")
+ttk.Button(baslik, text="Çıkış Yap", command=cikis).pack(side="right")
 durum.pack(side="right", padx=12)
 
 def sonuc_izle():

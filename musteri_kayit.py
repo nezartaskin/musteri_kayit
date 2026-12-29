@@ -1947,7 +1947,7 @@ def rol_degistir():
         rol_uygula(rol)
     (client_giris if aktif_rol == "Client" else giris)["ad"].focus_set()
 
-ttk.Button(baslik_cubugu, text="⏻  Çıkış Yap", command=cikis_yap, cursor="hand2").pack(side="right")
+ttk.Button(baslik_cubugu, text="Çıkış Yap", command=cikis_yap, cursor="hand2").pack(side="right")
 gecis_btn = ttk.Button(baslik_cubugu, style="Ana.TButton", command=rol_degistir, cursor="hand2")
 gecis_btn.pack(side="right", padx=8)
 
@@ -1995,10 +1995,16 @@ def istek(yontem, yol, veri=None, sure=30):
     basliklar = {"apikey": BULUT_ANAHTAR, "Content-Type": "application/json", "Prefer": "return=representation"}
     if oturum["jeton"]:
         basliklar["Authorization"] = "Bearer " + oturum["jeton"]
+    if isinstance(veri, dict):  # 0.0 gibi değerler tam sayı sütunlarında reddedilmesin
+        veri = {a: int(d) if isinstance(d, float) and d.is_integer() else d for a, d in veri.items()}
     r = urllib.request.Request(BULUT_URL + yol, method=yontem, headers=basliklar,
                                data=None if veri is None else json.dumps(veri).encode())
-    with urllib.request.urlopen(r, timeout=sure) as c:
-        return json.loads(c.read() or "null")
+    try:
+        with urllib.request.urlopen(r, timeout=sure) as c:
+            return json.loads(c.read() or "null")
+    except urllib.error.HTTPError as e:  # sunucunun asıl açıklaması da görünsün
+        aciklama = e.read().decode("utf-8", "replace")[:400]
+        raise RuntimeError(f"{e.code} {yontem} {yol.split('?')[0]}: {aciklama}") from e
 
 def bulut_giris():
     if time.time() < oturum["son"]:
@@ -2109,7 +2115,8 @@ def esit_izle():
         degisti, metin = esit_sonuc.get()
         esit_durum["calisiyor"] = False
         esit_durum["yenile"] |= degisti
-        esit_etiket.config(text=metin[:110])
+        esit_etiket.config(text=metin[:70])
+        esit_etiket.tam_metin = metin
     if esit_durum["yenile"] and not duzenlenen:
         esit_durum["yenile"] = False
         yenile()
@@ -2131,6 +2138,8 @@ def bulut_kaydet():
 
 esit_etiket = tk.Label(baslik_cubugu, bg="white", fg="#475569", text="Çevrimiçi giriş yapılmadı")
 esit_etiket.pack(side="right", padx=10)
+esit_etiket.bind("<Button-1>", lambda e: messagebox.showinfo("Eşitleme durumu",
+                                                          getattr(esit_etiket, "tam_metin", esit_etiket.cget("text"))))
 k = bolum("Çevrimiçi Eşitleme (web sitesiyle ortak veriler)")
 k.pack_configure(before=s_hakkinda.winfo_children()[0])
 s_satir = ttk.Frame(k)
