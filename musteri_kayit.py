@@ -556,6 +556,11 @@ ust.pack(fill="x")
 ttk.Label(ust, text="Ara (ad / telefon / model):").pack(side="left")
 ara = ttk.Entry(ust, width=30)
 ara.pack(side="left", padx=5)
+odenmeyen = tk.BooleanVar()
+ttk.Checkbutton(ust, text="Ödeme alınmayanları listele", variable=odenmeyen,
+                command=lambda: kayitlari_goster()).pack(side="left", padx=10)
+odenmeyen_toplam = ttk.Label(ust, foreground="#DC2626", font=("Segoe UI", 10, "bold"))
+odenmeyen_toplam.pack(side="left")
 t_kayit = tablo(s_kayit, ("Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Malzeme", "Dolar", "Kur",
                           "Fiyat", "Nezar %", "Maliyet", "Kâr", "Nezar", "Murat", "Kapora", "Kalan"))
 
@@ -574,6 +579,13 @@ def kayitlari_goster(*_):
                                     f"{r[10]:g}", *map(tl, r[11:15]),
                                     *((tl(kaporalar[r[0]]), tl((r[9] or 0) - kaporalar[r[0]]))
                                       if r[0] in kaporalar else ("", "")))))
+    odenmeyen_toplam.config(text="")
+    if odenmeyen.get():
+        # onaydan veya siparişten gelen ve ödemesi işaretlenmemiş kayıtlar (eski Excel kayıtları sayılmaz)
+        borclu = {i: (fiyat or 0) - (kapora or 0) for i, fiyat, kapora in db.execute(
+            "SELECT id, fiyat, kapora FROM kayit WHERE IFNULL(odendi,0)<>1 AND (onayli=1 OR kapora>0)")}
+        satirlar = [r for r in satirlar if r[0] in borclu]
+        odenmeyen_toplam.config(text=f"{len(satirlar)} kayıt, kalan: {tl(sum(borclu[r[0]] for r in satirlar))}")
     doldur(t_kayit, satirlar)
     for (kimlik,) in db.execute("SELECT id FROM kayit WHERE odendi=1"):
         if t_kayit.exists(str(kimlik)):
@@ -1584,9 +1596,9 @@ client_sol.pack(side="left", fill="both", expand=True)
 client_kart = kart(client_sol, "👤  Yeni Müşteri Kaydı", "#2563EB")
 client_kart.columnconfigure(1, weight=1)
 client_giris = {}
-for n, (k, metin) in enumerate((("tarih", "Tarih"), ("ad", "Müşteri Adı"), ("tel", "Telefon Numarası"),
-                                ("model", "Cihaz Modeli"), ("ariza", "Cihaz Arızası"), ("malzeme", "Malzeme"),
-                                ("sifre", "Cihaz Şifresi"))):
+for n, (k, metin) in enumerate((("personel", "Personel"), ("tarih", "Tarih"), ("ad", "Müşteri Adı"),
+                                ("tel", "Telefon Numarası"), ("model", "Cihaz Modeli"), ("ariza", "Cihaz Arızası"),
+                                ("malzeme", "Malzeme"), ("fiyat", "Müşteri Fiyatı (TL)"), ("sifre", "Cihaz Şifresi"))):
     tk.Label(client_kart, text=metin, bg="white", font=("Segoe UI", 11, "bold")
              ).grid(row=n, column=0, sticky="w", padx=8)
     e = tk.Entry(client_kart, font=("Segoe UI", 13), relief="flat", bg="#F1F5F9",
@@ -1601,15 +1613,16 @@ ttk.Button(desen_kart, text="Deseni Temizle", command=lambda: desen_sil(client_g
 son_fis = None
 
 def client_temizle():
-    for e in client_giris.values():
-        e.delete(0, "end")
+    for k, e in client_giris.items():
+        if k != "personel":  # personel sonraki kayıtta da kalır
+            e.delete(0, "end")
     client_desen.temizle()
     client_giris["tarih"].insert(0, bugun())
     client_giris["tel"].insert(0, TEL_ON)
 
 def bekleyen_ekle(v):
     """İnternet varsa kaydı hemen buluta yazar (fiş numarası web ile aynı olur), yoksa sonra eşitlenir."""
-    sutunlar = "tarih,ad,tel,model,ariza,malzeme,sifre,desen"
+    sutunlar = "tarih,ad,tel,model,ariza,malzeme,sifre,desen,fiyat,personel"
     no = None
     if giris_bilgisi():
         try:
@@ -1620,11 +1633,12 @@ def bekleyen_ekle(v):
     with db:
         if no:
             db.execute("INSERT INTO bayrak VALUES(1)")  # zaten bulutta, kuyruğa girmesin
-            db.execute(f"INSERT OR REPLACE INTO bekleyen(id,{sutunlar}) VALUES(?,?,?,?,?,?,?,?,?)",
-                       [no, *v.values()])
+            db.execute(f"INSERT OR REPLACE INTO bekleyen(id,{sutunlar}) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                       [no, *(v[a] for a in sutunlar.split(","))])
             db.execute("DELETE FROM bayrak")
         else:
-            db.execute(f"INSERT INTO bekleyen({sutunlar}) VALUES(?,?,?,?,?,?,?,?)", list(v.values()))
+            db.execute(f"INSERT INTO bekleyen({sutunlar}) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                       [v[a] for a in sutunlar.split(",")])
     return no or "-"
 
 def client_kaydet(*_):
@@ -1640,6 +1654,10 @@ def client_kaydet(*_):
         v["tel"] = ""
     elif v["tel"].startswith(TEL_ON) and len(v["tel"]) != 17:
         return messagebox.showerror("Hata", "Telefon numarası eksik: +90 5XX XXX XX XX")
+    try:
+        v["fiyat"] = sayi(v["fiyat"]) if v["fiyat"] else None
+    except ValueError:
+        return messagebox.showerror("Hata", "Müşteri fiyatını kontrol edin.")
     v["desen"] = client_desen.al()
     no = bekleyen_ekle(v)
     son_fis = dict(v, no=no, tarih=f"{trt(v['tarih'])} {datetime.now():%H:%M}")
@@ -1677,13 +1695,14 @@ client_cerceve = ttk.LabelFrame(s_client, text="Onay Bekleyen Kayıtlarım", pad
 client_cerceve.pack(fill="both", expand=True, pady=(6, 0))
 client_alt = ttk.Frame(client_cerceve)
 client_alt.pack(side="bottom", fill="x", pady=(6, 0))
-t_client = tablo(client_cerceve, ("Durum", "Tarih", "Müşteri", "Telefon", "Model", "Arıza"))
+t_client = tablo(client_cerceve, ("Durum", "Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Müşteri Fiyatı", "Personel"))
 t_client.configure(height=3)
 
 def client_listele():
     secili = t_client.selection()
-    satirlar = [(r[0], ("Beklemede", trt(r[1]), *[x or "" for x in r[2:6]]))
-                for r in db.execute("SELECT id,tarih,ad,tel,model,ariza FROM bekleyen ORDER BY id>0, id DESC")]
+    satirlar = [(r[0], ("Beklemede", trt(r[1]), *[x or "" for x in r[2:6]], tl(r[6]) if r[6] else "-", r[7] or ""))
+                for r in db.execute("SELECT id,tarih,ad,tel,model,ariza,fiyat,personel FROM bekleyen "
+                                    "ORDER BY id>0, id DESC")]
     satirlar = [(k, d + kapora_kalan(k)) for k, d in satirlar]
     doldur(t_client, satirlar)
     t_client.selection_set([i for i in secili if t_client.exists(i)])
@@ -2348,6 +2367,9 @@ ck_ara = ttk.Entry(ck_ust, width=30)
 ck_ara.pack(side="left", padx=6)
 ck_sayi = ttk.Label(ck_ust)
 ck_sayi.pack(side="left", padx=10)
+ck_odenmeyen = tk.BooleanVar()
+ttk.Checkbutton(ck_ust, text="Ödeme alınmayanları listele", variable=ck_odenmeyen,
+                command=lambda: ck_listele()).pack(side="left", padx=10)
 t_ckayit = tablo(s_ckayit, ("Durum", "Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Müşteri Fiyatı", "Personel"))
 ck_son = []
 
@@ -2369,6 +2391,8 @@ def ck_listele(*_):
                     para = (tl(r[8] or 0), "Alındı ✓" if r[9] else tl((r[6] or 0) - (r[8] or 0)))
                 satirlar.append((f"{on}{r[0]}", (durum_, trt(r[1]), r[2], r[3] or "", r[4] or "", r[5] or "",
                                                  tl(r[6]) if r[6] else "-", r[7] or "", *para)))
+    if ck_odenmeyen.get():
+        satirlar = [r for r in satirlar if r[0].startswith("k") and r[1][-1] != "Alındı ✓"]
     if satirlar != ck_son:  # değişmediyse kaydırma konumu korunur
         ck_son[:] = satirlar
         doldur(t_ckayit, satirlar)

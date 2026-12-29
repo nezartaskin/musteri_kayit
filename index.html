@@ -42,7 +42,7 @@ tbody tr.odendi td{background:#bbf7d0}
 <label>Müşteri fiyatı<input name="fiyat" inputmode="decimal" required></label><label>Nezar yüzdesi<input name="yuzde" inputmode="decimal" value="50"></label></div></div>
 <div class="k"><h3>Cihaz kilidi</h3><label>Cihaz şifresi<input name="sifre" autocomplete="off"></label><input name="desen" class="gizli"><svg viewBox="0 0 180 180" width="180" style="display:block;margin:8px auto;touch-action:none;background:#f1f5f9"></svg><button type="button" class="dsil">Deseni temizle</button></div><button class="ana">Müşteri kaydet</button> <button type="button" id="kopya" hidden>Ekstra kopya oluştur</button> <button type="button" id="temizle">Temizle</button>
 </form><datalist id="modeller"></datalist></section>
-<section id="liste"><div class="k t" id="bekleyen"></div><input id="ara" placeholder="Ad, telefon veya model ara"><p><button onclick="cek('#kayitlar','pdf')">PDF paylaş</button> <button onclick="cek('#kayitlar','png')">Ekran görüntüsü paylaş</button></p><div class="k t" id="kayitlar"></div></section>
+<section id="liste"><div class="k t" id="bekleyen"></div><input id="ara" placeholder="Ad, telefon veya model ara"><label><input type="checkbox" id="borc" style="width:auto"> Ödeme alınmayanları listele</label> <b id="borctoplam" style="color:#b91c1c"></b><p><button onclick="cek('#kayitlar','pdf')">PDF paylaş</button> <button onclick="cek('#kayitlar','png')">Ekran görüntüsü paylaş</button></p><div class="k t" id="kayitlar"></div></section>
 <section id="rapor"><div class="k"><div class="g"><label>Rapor türü<select id="tur"><option value="hafta">Haftalık</option><option value="ay" selected>Aylık</option><option value="yil">Yıllık</option><option value="2">2 Yıllık karşılaştırma</option></select></label></div>
 <div class="g" id="aralik"><label>Başlangıç<input type="date" id="bas"></label><label>Bitiş<input type="date" id="bit"></label></div>
 <div class="g" id="kiyas" hidden><label>1. yıl<input type="number" id="y1"></label><label>2. yıl<input type="number" id="y2"></label><label>Karşılaştır<select id="ktur"><option value="ay">Aylık</option><option value="hafta">Haftalık</option><option value="yil">Yıllık</option></select></label></div>
@@ -52,7 +52,7 @@ tbody tr.odendi td{background:#bbf7d0}
 <p><button onclick="cek('#odemeler','pdf')">PDF paylaş</button> <button onclick="cek('#odemeler','png')">Ekran görüntüsü paylaş</button></p><div id="odemeler"></div>
 <details class="k"><summary>Eski verileri aktar (bir kez)</summary><p>Bilgisayardaki güncel musteri.db dosyasını seçin.</p><input type="file" id="db" accept=".db"></details></section>
 <section id="client"><form id="cform"><div class="cg"><div class="k"><h3>👤 Yeni müşteri kaydı</h3><div class="dikey"><label>Personel<input name="personel" required></label><label>Tarih<input name="tarih" type="date" required></label><label>Müşteri adı<input name="ad" required></label><label>Telefon<input name="tel" inputmode="numeric"></label><label>Cihaz modeli<input name="model" list="modeller"></label><label>Cihaz arızası<input name="ariza"></label><label>Malzeme<input name="malzeme"></label><label>Müşteri fiyatı (TL)<input name="fiyat" inputmode="decimal"></label></div></div><div class="k"><h3>🔑 Ekran deseni</h3><label>Cihaz şifresi<input name="sifre" autocomplete="off"></label><input name="desen" class="gizli"><svg viewBox="0 0 180 180" width="180" style="display:block;margin:8px auto;touch-action:none;background:#f1f5f9"></svg><button type="button" class="dsil">Deseni temizle</button></div></div><button class="ana" style="width:100%;margin-bottom:8px">Kaydet, onaya gönder ve fiş yazdır</button> <button type="button" id="tekrar">Son fişi tekrar yazdır</button></form></section>
-<section id="kayitlarim"><form id="kilit" class="k" style="max-width:320px;margin:30px auto;text-align:center"><h3 id="kilitbaslik"></h3><input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" style="text-align:center;font-size:24px"><p id="pinuyari" style="color:#b91c1c"></p><button>Aç</button></form><div id="micerik" hidden><input id="mara" placeholder="Müşteri ara: ad, telefon veya model"><div class="k t" id="benim"></div><div class="k t" id="onayli"></div></div></section>
+<section id="kayitlarim"><form id="kilit" class="k" style="max-width:320px;margin:30px auto;text-align:center"><h3 id="kilitbaslik"></h3><input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" style="text-align:center;font-size:24px"><p id="pinuyari" style="color:#b91c1c"></p><button>Aç</button></form><div id="micerik" hidden><label><input type="checkbox" id="mborc" style="width:auto"> Ödeme alınmayanları listele</label><input id="mara" placeholder="Müşteri ara: ad, telefon veya model"><div class="k t" id="benim"></div><div class="k t" id="onayli"></div></div></section>
 <section id="profil"><div class="k" id="pinkart" hidden><h3>🔒 Client PIN’i</h3><label>Yeni PIN (4 rakam)<input id="pinyeni" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></label><label>Yeni PIN (tekrar)<input id="pintekrar" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></label><p><button type="button" id="pindegis">PIN’i kaydet</button></p></div><h3 id="kimlik"></h3><div class="k" id="sifrekart"><h3>Şifremi değiştir</h3><label>Yeni şifre<input type="password" id="yeni1"></label><label>Yeni şifre (tekrar)<input type="password" id="yeni2"></label><p><button id="sdegis">Şifreyi değiştir</button></p></div><div class="k"><h3>🖨 Fiş yazıcısı</h3><label>Kağıt genişliği<select id="kagit"><option value="30x40">30×40 mm etiket</option><option value="40x30">40×30 mm etiket</option><option value="50">50 mm rulo</option><option value="58">58 mm</option><option value="80">80 mm</option></select></label><p><button type="button" id="deneme">Deneme fişi yazdır</button></p></div><p><button id="gecis" hidden>⇄ Administrator'a geç</button> <button id="cikis">⏻ Çıkış yap</button></p></section>
 <section id="siparis"><form id="sform" class="k"><h3>🛒 Sipariş formu</h3><div class="g"><label>Tarih<input name="tarih" type="date" required></label><label>Müşteri adı<input name="ad" required></label><label>Telefon numarası<input name="tel" inputmode="numeric"></label><label>Telefon modeli<input name="model" list="modeller"></label><label>Arızalı ürün<input name="urun"></label><label>Müşteri fiyatı (TL)<input name="fiyat" inputmode="decimal" required></label><label>Kapora (TL)<input name="kapora" inputmode="decimal"></label></div><h3 id="skalan" style="color:#b91c1c"></h3><button class="ana" style="width:100%">Siparişi gönder</button></form><div class="k t" id="siplistem"></div></section>
 <section id="siparisler"><div class="k t" id="sipyeni"></div><div class="k t" id="sipbekle"></div></section>
@@ -130,15 +130,18 @@ $("#temizle").onclick = temizle;
 
 function listele() {
   const q = $("#ara").value.toLocaleLowerCase("tr");
-  const s = K.filter(k => `${k.ad} ${k.tel} ${k.model}`.toLocaleLowerCase("tr").includes(q)).slice(0, 200);
+  const uyan = K.filter(k => `${k.ad} ${k.tel} ${k.model}`.toLocaleLowerCase("tr").includes(q) && (!$("#borc").checked || borclu(k)));
+  $("#borctoplam").textContent = $("#borc").checked ? `${uyan.length} kayıt, kalan: ${tl(uyan.reduce((t, k) => t + Number(k.fiyat) - Number(k.kapora || 0), 0))}` : "";
+  const s = uyan.slice(0, 200);
   $("#kayitlar").innerHTML = tablo(["", "Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Malzeme", "Şifre", "Desen", "Fiyat", "Maliyet", "Nezar", "Murat", "Kapora", "Kalan"],
     s.map(k => `<tr class="${Number(k.odendi) ? "odendi" : ""}"><td><button onclick="duzenle(${+k.id})">Düzenle</button> <button class="sil" onclick="sil('kayit',${+k.id})">Sil</button>` +
-      (Number(k.kapora) && !Number(k.odendi) ? ` <button class="ana" onclick="odemeAl(${+k.id})">Ödeme alındı</button>` : "") + "</td>" +
+      (borclu(k) ? ` <button class="ana" onclick="odemeAl(${+k.id})">Ödeme alındı</button>` : "") + "</td>" +
       [k.tarih, k.ad, k.tel, k.model, k.ariza, k.malzeme, k.sifre, k.desen].map(x => `<td>${esc(x)}</td>`).join("") +
       `<td>${tl(k.fiyat)}</td><td>${tl(k.maliyet)}</td><td class="n">${tl(k.nezar)}</td><td class="m">${tl(k.murat)}</td><td>${Number(k.kapora) ? tl(k.kapora) : ""}</td><td>${Number(k.kapora) ? tl(k.fiyat - k.kapora) : ""}</td></tr>`)) +
     "<p>En fazla 200 kayıt gösterilir; eskileri aramayla bulun.</p>";
 }
 $("#ara").oninput = listele;
+$("#borc").onchange = listele;
 function duzenle(id) {
   const k = K.find(x => x.id === id); duzen = id;
   for (const e of F.elements) if (e.name) e.value = ["usd", "kur", "fiyat", "yuzde"].includes(e.name) ? String(k[e.name]).replace(".", ",") : k[e.name] ?? "";
@@ -225,7 +228,8 @@ $("#wp").onclick = async () => {
   alert("Dosya indirildi. WhatsApp'ta kişiyi seçip ataç simgesinden bu dosyayı ekleyin.");
 };
 // Ekrandan bağımsız bir kopya üzerinden çeker: kaydırılan ve kapalı kalan her şey dahil olur
-const kayitSuz = () => { const q = $("#ara").value.toLocaleLowerCase("tr"); return K.filter(k => `${k.ad} ${k.tel} ${k.model}`.toLocaleLowerCase("tr").includes(q)); };
+const borclu = k => !Number(k.odendi) && (Number(k.onayli) || Number(k.kapora) > 0);
+const kayitSuz = () => { const q = $("#ara").value.toLocaleLowerCase("tr"); return K.filter(k => `${k.ad} ${k.tel} ${k.model}`.toLocaleLowerCase("tr").includes(q) && (!$("#borc").checked || borclu(k))); };
 function kayitSayfalari(l) {
   const sayfalar = [];
   for (let i = 0; i < l.length || !i; i += 50) {
@@ -434,14 +438,14 @@ async function benimkiler() {
   const [r, o] = await Promise.all([sb.from("bekleyen").select("*").order("id", {ascending: false}), sb.rpc("client_onaylananlar")]);
   if (!r.error) M = r.data;
   if (!o.error) N = o.data;
-  listele(o.error);
+  benimListele(o.error);
 }
-function listele(onayHatasi) {
+function benimListele(onayHatasi) {
   const aranan = sade($("#mara").value).split(/\s+/).filter(Boolean), rakam = $("#mara").value.replace(/\D/g, "");
   const uyar = b => aranan.every(p => sade(`${b.ad} ${b.tel} ${b.model}`).includes(p)) ||
     (rakam.length >= 4 && String(b.tel ?? "").replace(/\D/g, "").includes(rakam));
   const ciz = (yer, baslik, liste, kaynak) => {
-    const l = liste.map((b, i) => [b, i]).filter(([b]) => uyar(b));
+    const l = liste.map((b, i) => [b, i]).filter(([b]) => uyar(b) && !(kaynak === "N" && $("#mborc").checked && Number(b.odendi)));
     $(yer).innerHTML = `<h3>${baslik} (${l.length})</h3>` + tablo(["", "Tarih", "Müşteri", "Telefon", "Model", "Arıza", "Müşteri fiyatı", "Personel", "Kapora", "Kalan"],
       l.map(([b, i]) => `<tr class="${Number(b.odendi) ? "odendi" : ""}"><td><button type="button" onclick="kayitYazdir('${kaynak}',${i})">🖨 Yazdır</button>` +
         (kaynak === "M" && b.id ? ` <button type="button" class="sil" onclick="reddet(${+b.id})">Reddet</button>` : "") +
@@ -456,7 +460,8 @@ function kayitYazdir(kaynak, i) {
   const b = (kaynak === "M" ? [...kuyrukOku(), ...M] : N)[i]; if (!b) return;
   sonFis = b; yazdir();
 }
-$("#mara").oninput = () => listele();
+$("#mara").oninput = () => benimListele();
+$("#mborc").onchange = () => benimListele();
 C.onsubmit = async e => {
   e.preventDefault();
   const v = Object.fromEntries(new FormData(C));

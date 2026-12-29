@@ -773,6 +773,9 @@ t_bekleyen = tablo(bek_cerceve, SUTUN + ("Kapora", "Kalan"))
 t_bekleyen.configure(height=4)
 onay_cerceve = ttk.LabelFrame(liste_icerik, text="Onaylanan Müşteri Kayıtları", padding=6)
 onay_cerceve.pack(fill="both", expand=True, pady=(6, 0))
+odenmeyen = tk.BooleanVar()
+ttk.Checkbutton(arama_satiri, text="Ödeme alınmayanları listele", variable=odenmeyen,
+                command=lambda: listele()).pack(side="left", padx=10)
 t_onayli = tablo(onay_cerceve, SUTUN + ("Kapora", "Kalan"))
 t_onayli.configure(height=5)
 gosterilen = {}
@@ -788,6 +791,8 @@ def listele(*_):
                                   (t_onayli, veri["onayli"], onay_cerceve, "Onaylanan Müşteri Kayıtları")):
         secili, satirlar, gosterilen[t] = t.selection(), [], {}
         for r in liste:
+            if t is t_onayli and odenmeyen.get() and r.get("odendi"):
+                continue
             metin = sade(f"{r.get('ad')} {r.get('tel')} {r.get('model')}")
             if aranan and not all(p in metin for p in aranan) and not (
                     len(rakam) >= 4 and rakam in re.sub(r"\D", "", r.get("tel") or "")):
