@@ -1,5 +1,6 @@
-import csv, hashlib, hmac, io, json, os, queue, re, smtplib, sqlite3, ssl, subprocess, sys, threading, time, webbrowser, zipfile
+import socket, base64, csv, hashlib, hmac, io, json, os, queue, re, smtplib, sqlite3, ssl, subprocess, sys, threading, time, webbrowser, zipfile
 import urllib.error, urllib.request
+import xml.etree.ElementTree as ET
 from email.message import EmailMessage
 try:
     from surum import SURUM, REPO  # GitHub derlemesi oluşturur
@@ -2657,4 +2658,72 @@ sip_dongu()
 
 bekleyen_izle()
 pencere.after(0, giris_yap)
+# ---------- GÜNCEL DOLAR KURU (doviz.com Harem; yedek: Merkez Bankası) ----------
+harem_gelen = queue.Queue()
+harem_kart = kart(client_sag, "💵  Güncel Dolar Kuru", "#047857")
+harem_deger = tk.Label(harem_kart, text="Alınıyor...", bg="white", fg="#047857", font=("Segoe UI", 15, "bold"),
+                       justify="left")
+harem_deger.pack(anchor="w")
+harem_saat = tk.Label(harem_kart, bg="white", fg="#64748B", font=("Segoe UI", 9))
+harem_saat.pack(anchor="w")
+
+def kur_indir(adres):
+    istem = urllib.request.Request(adres, headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "tr"})
+    with urllib.request.urlopen(istem, timeout=15) as c:
+        return c.read()
+
+def doviz_kur(sayfa):
+    """doviz.com Harem sayfasındaki dolar satırından (alış, satış) döndürür."""
+    satir = re.search(r'<tr[^>]*data-name="USD - [^"]*"[^>]*>(.*?)</tr>', sayfa, re.S)
+    if not satir:
+        raise ValueError("sayfada dolar bulunamadı")
+    sayilar = re.findall(r'(?:rate-val|data-socket-attr="(?:bid|ask)")[^>]*>\s*([\d.]+,\d+)\s*<', satir.group(1))
+    if len(sayilar) < 2:
+        raise ValueError("sayfada dolar fiyatı okunamadı")
+    return tuple(float(x.replace(".", "").replace(",", ".")) for x in sayilar[:2])
+
+def tcmb_kur(xml):
+    """TCMB today.xml içinden dolar (alış, satış, tarih) döndürür."""
+    kok = ET.fromstring(xml)
+    for para in kok.findall("Currency"):
+        if para.attrib.get("Kod") == "USD":
+            return float(para.findtext("ForexBuying")), float(para.findtext("ForexSelling")), kok.attrib.get("Tarih", "")
+    raise ValueError("TCMB listesinde dolar yok")
+
+def kur_al():
+    """(alış, satış, kaynak açıklaması)"""
+    try:
+        alis, satis = doviz_kur(kur_indir("https://kur.doviz.com/harem").decode("utf-8", "replace"))
+        return alis, satis, f"Kaynak: doviz.com (Harem) · {datetime.now():%H:%M}"
+    except Exception as hata:
+        neden = str(hata)[:50]
+    try:
+        alis, satis, tarih = tcmb_kur(kur_indir("https://www.tcmb.gov.tr/kurlar/today.xml"))
+        return alis, satis, f"Kaynak: Merkez Bankası {tarih}\ndoviz.com alınamadı: {neden}"
+    except Exception:
+        raise RuntimeError(neden)
+
+def harem_calis():
+    while True:
+        try:
+            harem_gelen.put(kur_al())
+        except Exception as hata:
+            harem_gelen.put(str(hata))
+        time.sleep(60)
+
+def harem_izle():
+    while not harem_gelen.empty():
+        g = harem_gelen.get()
+        if isinstance(g, tuple):
+            harem_deger.config(text="Alış:  {:.4f} TL\nSatış: {:.4f} TL".format(*g[:2]).replace(".", ","))
+            harem_saat.config(text=g[2], justify="left")
+        else:  # eski kur varsa ekranda kalır
+            if harem_deger.cget("text") == "Alınıyor...":
+                harem_deger.config(text="Alınamadı")
+            harem_saat.config(text=f"Kur alınamadı: {g}")
+    pencere.after(1000, harem_izle)
+
+threading.Thread(target=harem_calis, daemon=True).start()
+harem_izle()
+
 pencere.mainloop()
