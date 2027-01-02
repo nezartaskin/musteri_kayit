@@ -325,7 +325,8 @@ for deneme in range(10):  # güncellemeden sonra eski program kapanana kadar bek
 else:
     k = tk.Tk()
     k.withdraw()
-    messagebox.showinfo("Zaten açık", "Client programı zaten çalışıyor.")
+    messagebox.showwarning("Program zaten açık", "Client programı zaten çalışıyor.\n"
+                           "İkinci kez açılamaz; görev çubuğundan açık olan pencereye geçin.")
     sys.exit()
 
 pencere = tk.Tk()

@@ -110,6 +110,21 @@ try:
 except Exception:
     pass
 
+# ---------- TEK KOPYA: program açıkken ikincisi açılmaz ----------
+tek_kopya = socket.socket()
+for deneme in range(10):  # güncellemeden sonra eski program kapanana kadar bekler
+    try:
+        tek_kopya.bind(("127.0.0.1", 47654))
+        break
+    except OSError:
+        time.sleep(0.5)
+else:
+    uyari_kok = tk.Tk()
+    uyari_kok.withdraw()
+    messagebox.showwarning("Program zaten açık", "Müşteri Kayıt programı zaten çalışıyor.\n"
+                           "İkinci kez açılamaz; görev çubuğundan açık olan pencereye geçin.")
+    sys.exit()
+
 pencere = tk.Tk()
 pencere.title("Müşteri Kayıt Programı")
 pencere.geometry("1360x760")
@@ -879,23 +894,52 @@ odeme_grup.pack(side="left", padx=5)
 bakiye = ttk.Label(s_odeme, font=("Segoe UI", 11, "bold"))
 kutular = tk.Frame(s_odeme, bg=ZEMIN)
 kutular.pack(fill="x", pady=10)
-odeme_kutulari = []
-for n, (baslik, renk) in enumerate((("NEZAR'IN PAYI", "#2563EB"), ("MURAT'IN ÖDEDİĞİ", "#059669"),
-                                    ("KALAN ÖDEME", "#DC2626"))):
-    karo = tk.Frame(kutular, bg=renk, padx=18, pady=12)
-    karo.grid(row=0, column=n, sticky="ew", padx=5)
-    kutular.columnconfigure(n, weight=1, uniform="odeme")
-    tk.Label(karo, text=baslik, bg=renk, fg="white", font=("Segoe UI", 11, "bold")).pack(anchor="w")
-    odeme_kutulari.append(tk.Label(karo, bg=renk, fg="white", font=("Segoe UI", 22, "bold")))
-    odeme_kutulari[n].pack(anchor="w")
+odeme_kutulari = []  # iki satır: bu yıl ve geçen yıl
+odeme_yil_yazilari = []
+for satir in range(2):
+    yil_yazi = tk.Label(kutular, bg=ZEMIN, fg="#0F172A" if satir == 0 else "#64748B",
+                        font=("Segoe UI", 12 if satir == 0 else 9, "bold"))
+    yil_yazi.grid(row=satir * 2, column=0, columnspan=4, sticky="w", padx=5, pady=(4, 2))
+    odeme_yil_yazilari.append(yil_yazi)
+    etiketler = []
+    for n, (baslik, renk) in enumerate((("GEÇEN YILDAN DEVREDEN", "#D97706"), ("NEZAR'IN PAYI", "#2563EB"),
+                                        ("MURAT'IN ÖDEDİĞİ", "#059669"), ("KALAN ÖDEME", "#DC2626"))):
+        yazi_rengi = "white"
+        if satir:  # geçen yıl: açık tonlu zemin ve koyu yazı
+            renk, yazi_rengi = (("#FEF3C7", "#92400E"), ("#DBEAFE", "#1E40AF"),
+                                ("#D1FAE5", "#065F46"), ("#FEE2E2", "#991B1B"))[n]
+        kenar = ("#F59E0B", "#60A5FA", "#34D399", "#F87171")[n] if satir else renk
+        karo = tk.Frame(kutular, bg=renk, padx=14 if satir == 0 else 8, pady=8 if satir == 0 else 2,
+                        highlightthickness=satir, highlightbackground=kenar, highlightcolor=kenar)
+        karo.grid(row=satir * 2 + 1, column=n, sticky="ew", padx=5)
+        kutular.columnconfigure(n, weight=1, uniform="odeme")
+        tk.Label(karo, text=baslik, bg=renk, fg=yazi_rengi,
+                 font=("Segoe UI", 10 if satir == 0 else 8, "bold")).pack()
+        etiketler.append(tk.Label(karo, bg=renk, fg=yazi_rengi, font=("Segoe UI", 20 if satir == 0 else 11, "bold")))
+        etiketler[n].pack()
+    odeme_kutulari.append(etiketler)
 
 kutu = ttk.Frame(s_odeme)
 kutu.pack(fill="both", expand=True)
+kiyas = ttk.Frame(kutu)
+kiyas.pack(side="right", fill="y", padx=(12, 0))
+kiyas_baslik = ttk.Label(kiyas, font=("Segoe UI", 11, "bold"))
+kiyas_baslik.pack(anchor="w", pady=(0, 4))
+t_kiyas = ttk.Treeview(kiyas, columns=("Ay", "Gecen", "Bu", "Fark"), show="headings", height=14)
+for sutun, gen in (("Ay", 110), ("Gecen", 125), ("Bu", 125), ("Fark", 125)):
+    t_kiyas.column(sutun, width=gen, anchor="w" if sutun == "Ay" else "e", stretch=False)
+t_kiyas.heading("Ay", text="Ay", anchor="w")
+t_kiyas.heading("Fark", text="Fark", anchor="e")
+t_kiyas.tag_configure("toplam", background="#DBEAFE", font=("Segoe UI", 10, "bold"))
+t_kiyas.tag_configure("artis", foreground="#047857")
+t_kiyas.tag_configure("azalis", foreground="#B91C1C")
+t_kiyas.pack(fill="both", expand=True)
 t_odeme = ttk.Treeview(kutu, columns=("Tarih", "Tutar", "Açıklama"), show="tree headings")
-for sutun, baslik, gen in (("#0", "Dönem", 280), ("Tarih", "Tarih", 120), ("Tutar", "Tutar", 170),
-                           ("Açıklama", "Açıklama", 500)):
+for sutun, baslik, gen in (("#0", "Dönem", 240), ("Tarih", "Tarih", 100), ("Tutar", "Tutar", 140),
+                           ("Açıklama", "Açıklama", 220)):
     t_odeme.heading(sutun, text=baslik, anchor="w")
     t_odeme.column(sutun, width=gen, anchor="e" if sutun == "Tutar" else "w")
+t_odeme.tag_configure("yil", background="#1E293B", foreground="white", font=("Segoe UI", 10, "bold"))
 t_odeme.tag_configure("grup", background="#DBEAFE", font=("Segoe UI", 10, "bold"))
 kaydirma = ttk.Scrollbar(kutu, orient="vertical", command=t_odeme.yview)
 t_odeme.configure(yscrollcommand=kaydirma.set)
@@ -908,25 +952,74 @@ def grup_ac(kimlik, acik):
     ad = t_odeme.item(kimlik, "text")[2:]
     t_odeme.item(kimlik, open=acik, text=("− " if acik else "+ ") + ad)
 
+def yil_karsilastir(odemeler, gun):
+    """(tarih, tutar) listesinden geçen yıl / bu yıl satırları: (ad, geçen, bu, fark, etiket)."""
+    yillar = (gun.year - 1, gun.year)
+    aylar, donem = {y: [0.0] * 12 for y in yillar}, dict.fromkeys(yillar, 0.0)
+    for tarih, tutar in odemeler:
+        g = date.fromisoformat(tarih)
+        if g.year in aylar:
+            aylar[g.year][g.month - 1] += tutar
+            if (g.month, g.day) <= (gun.month, gun.day):
+                donem[g.year] += tutar
+
+    def satir(ad, gecen, bu, etiket=""):
+        fark = None if bu is None else bu - gecen
+        if not etiket and fark:
+            etiket = "artis" if fark > 0 else "azalis"
+        return (ad, gecen, bu, fark, etiket)
+
+    sonuc = [satir(ad, aylar[yillar[0]][i], aylar[yillar[1]][i] if i < gun.month or aylar[yillar[1]][i] else None)
+             for i, ad in enumerate(AY_ADLARI)]
+    sonuc.append(satir(f"1 Oca - {gun.day} {AY_ADLARI[gun.month - 1][:3]}", donem[yillar[0]], donem[yillar[1]], "toplam"))
+    gecen, bu = sum(aylar[yillar[0]]), sum(aylar[yillar[1]])
+    sonuc.append(("Yıl toplamı", gecen, bu, bu - gecen, "toplam"))
+    return sonuc
+
+def kiyas_goster():
+    gun = date.today()
+    t_kiyas.heading("Gecen", text=f"{gun.year - 1} (geçen)", anchor="e")
+    t_kiyas.heading("Bu", text=f"{gun.year} (bu yıl)", anchor="e")
+    kiyas_baslik.config(text=f"{gun.year - 1} - {gun.year} Karşılaştırması")
+    t_kiyas.delete(*t_kiyas.get_children())
+    for ad, gecen, bu, fark, etiket in yil_karsilastir(db.execute("SELECT tarih, tutar FROM odeme"), gun):
+        t_kiyas.insert("", "end", tags=(etiket,), values=(
+            ad, tl(gecen), "-" if bu is None else tl(bu),
+            "" if fark is None else ("+" if fark > 0 else "") + tl(fark)))
+
 def odemeleri_goster(*_):
-    aciklar = {k for k in t_odeme.get_children() if t_odeme.item(k, "open")}
+    onceki = {}
+    for y in t_odeme.get_children():
+        onceki[y] = t_odeme.item(y, "open")
+        onceki.update({k: t_odeme.item(k, "open") for k in t_odeme.get_children(y)})
     t_odeme.delete(*t_odeme.get_children())
-    gruplar = {}
+    yillar = {}
     for r in db.execute("SELECT * FROM odeme ORDER BY tarih DESC, id DESC"):
         g = date.fromisoformat(r[1])
         if odeme_grup.get() == "Aylık":
             anahtar, ad = f"g{g:%Y%m}", f"{AY_ADLARI[g.month - 1]} {g.year}"
         else:
             pzt = g - timedelta(days=g.weekday())
-            anahtar, ad = f"h{pzt:%Y%m%d}", f"{pzt:%d.%m.%Y} - {pzt + timedelta(days=6):%d.%m.%Y}"
-        gruplar.setdefault((anahtar, ad), []).append(r)
-    for (anahtar, ad), liste in gruplar.items():
-        t_odeme.insert("", "end", iid=anahtar, text="+ " + ad, tags=("grup",),
-                       values=("", tl(sum(r[2] for r in liste)), f"{len(liste)} ödeme"))
-        for r in liste:
-            t_odeme.insert(anahtar, "end", iid=str(r[0]), values=(trt(r[1]), tl(r[2]), r[3]))
-        if anahtar in aciklar:
-            grup_ac(anahtar, True)
+            anahtar, ad = f"h{g.year}{pzt:%Y%m%d}", f"{pzt:%d.%m.%Y} - {pzt + timedelta(days=6):%d.%m.%Y}"
+        yillar.setdefault(g.year, {}).setdefault((anahtar, ad), []).append(r)
+    bu_yil = date.today().year
+    for yil in sorted(set(yillar) | {bu_yil}, reverse=True):
+        gruplar = yillar.get(yil, {})
+        hepsi = [r for liste in gruplar.values() for r in liste]
+        ek = " (bu yıl)" if yil == bu_yil else " (geçen yıl)" if yil == bu_yil - 1 else ""
+        ykimlik = f"y{yil}"
+        t_odeme.insert("", "end", iid=ykimlik, text=f"+ {yil} Yılı{ek}", tags=("yil",),
+                       values=("", tl(sum(r[2] for r in hepsi)), f"{len(hepsi)} ödeme"))
+        for (anahtar, ad), liste in gruplar.items():
+            t_odeme.insert(ykimlik, "end", iid=anahtar, text="+ " + ad, tags=("grup",),
+                           values=("", tl(sum(r[2] for r in liste)), f"{len(liste)} ödeme"))
+            for r in liste:
+                t_odeme.insert(anahtar, "end", iid=str(r[0]), values=(trt(r[1]), tl(r[2]), r[3]))
+            if onceki.get(anahtar):
+                grup_ac(anahtar, True)
+        if hepsi and onceki.get(ykimlik, yil >= bu_yil - 1):
+            grup_ac(ykimlik, True)
+    kiyas_goster()
 
 def odeme_tikla(e):
     kimlik = t_odeme.identify_row(e.y)
@@ -943,11 +1036,17 @@ def odeme_sil():
 
 def odeme_pdf():
     satirlar = []
-    for g in t_odeme.get_children():
-        satirlar.append((t_odeme.item(g, "text")[2:], "TOPLAM", *t_odeme.item(g, "values")[1:]))
-        satirlar += [("", *t_odeme.item(c, "values")) for c in t_odeme.get_children(g)]
-    pdf_yaz("odemeler", [(f"{odeme_grup.get()} Ödeme Raporu - {bakiye.cget('text')}",
-                          ("Dönem", "Tarih", "Tutar", "Açıklama"), satirlar)])
+    for y in t_odeme.get_children():
+        satirlar.append((t_odeme.item(y, "text")[2:].upper(), "YIL TOPLAMI", *t_odeme.item(y, "values")[1:]))
+        for g in t_odeme.get_children(y):
+            satirlar.append((t_odeme.item(g, "text")[2:], "TOPLAM", *t_odeme.item(g, "values")[1:]))
+            satirlar += [("", *t_odeme.item(c, "values")) for c in t_odeme.get_children(g)]
+    yil = date.today().year
+    pdf_yaz("odemeler", [
+        (f"Yıl Karşılaştırması {yil - 1} - {yil}", ("Ay", str(yil - 1), str(yil), "Fark"),
+         [tuple(t_kiyas.item(k, "values")) for k in t_kiyas.get_children()]),
+        (f"{odeme_grup.get()} Ödeme Raporu - {bakiye.cget('text')}",
+         ("Dönem", "Tarih", "Tutar", "Açıklama"), satirlar)])
 
 t_odeme.bind("<Button-1>", odeme_tikla)
 t_odeme.bind("<Double-1>", odeme_tikla)
@@ -955,16 +1054,32 @@ odeme_grup.bind("<<ComboboxSelected>>", odemeleri_goster)
 ttk.Button(arac, text="Seçili Ödemeyi Sil", command=odeme_sil).pack(side="left", padx=5)
 ttk.Button(arac, text="PDF Kaydet", command=odeme_pdf).pack(side="right")
 
+def yil_bakiyesi(yil):
+    """(önceki yıllardan devreden, o yılın Nezar payı, o yıl ödenen, kalan)"""
+    bas, son = f"{yil}-01-01", f"{yil + 1}-01-01"
+
+    def topla(sutun, tablo_adi, kosul, *degerler):
+        return db.execute(f"SELECT COALESCE(SUM({sutun}),0) FROM {tablo_adi} WHERE {kosul}", degerler).fetchone()[0]
+
+    devreden = topla("nezar", "kayit", "tarih < ?", bas) - topla("tutar", "odeme", "tarih < ?", bas)
+    pay = topla("nezar", "kayit", "tarih >= ? AND tarih < ?", bas, son)
+    odenen = topla("tutar", "odeme", "tarih >= ? AND tarih < ?", bas, son)
+    return devreden, pay, odenen, devreden + pay - odenen
+
 def yenile():
     kayitlari_goster()
     raporla()
     odemeleri_goster()
-    pay = db.execute("SELECT COALESCE(SUM(nezar),0) FROM kayit").fetchone()[0]
-    odenen = db.execute("SELECT COALESCE(SUM(tutar),0) FROM odeme").fetchone()[0]
-    bakiye.config(text=f"Nezar toplam payı: {tl(pay)}    Murat'ın ödediği: {tl(odenen)}    "
-                       f"Kalan: {tl(pay - odenen)}")
-    for etiket, deger in zip(odeme_kutulari, (pay, odenen, pay - odenen)):
-        etiket.config(text=tl(deger))
+    bu_yil = date.today().year
+    for satir, yil in enumerate((bu_yil, bu_yil - 1)):
+        degerler = yil_bakiyesi(yil)
+        odeme_yil_yazilari[satir].config(text=f"{yil} ({'bu yıl' if satir == 0 else 'geçen yıl'})")
+        for etiket, deger in zip(odeme_kutulari[satir], degerler):
+            etiket.config(text=tl(deger))
+        if satir == 0:
+            devreden, pay, odenen, kalan = degerler
+            bakiye.config(text=f"{yil}: Devreden {tl(devreden)}    Nezar payı {tl(pay)}    "
+                               f"Murat'ın ödediği {tl(odenen)}    Kalan {tl(kalan)}")
 
 temizle()
 yenile()

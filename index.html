@@ -47,7 +47,7 @@ tbody tr.odendi td{background:#bbf7d0}
 <div class="g" id="aralik"><label>Başlangıç<input type="date" id="bas"></label><label>Bitiş<input type="date" id="bit"></label></div>
 <div class="g" id="kiyas" hidden><label>1. yıl<input type="number" id="y1"></label><label>2. yıl<input type="number" id="y2"></label><label>Karşılaştır<select id="ktur"><option value="ay">Aylık</option><option value="hafta">Haftalık</option><option value="yil">Yıllık</option></select></label></div>
 <p><button onclick="cek('#raporic','pdf')">PDF paylaş</button> <button onclick="cek('#raporic','png')">Ekran görüntüsü paylaş</button></p><button onclick="yedek()">Veritabanını yedekle</button></div><div id="raporic"></div></section>
-<section id="odeme"><div class="g" id="kutular"></div>
+<section id="odeme"><div id="kutular"></div>
 <form id="oform" class="k g"><input name="tarih" type="date" required><input name="tutar" inputmode="decimal" placeholder="Tutar (TL)" required><input name="aciklama" placeholder="Açıklama"><button class="ana">Ödeme ekle</button></form>
 <p><button onclick="cek('#odemeler','pdf')">PDF paylaş</button> <button onclick="cek('#odemeler','png')">Ekran görüntüsü paylaş</button></p><div id="odemeler"></div>
 <details class="k"><summary>Eski verileri aktar (bir kez)</summary><p>Bilgisayardaki güncel musteri.db dosyasını seçin.</p><input type="file" id="db" accept=".db"></details></section>
@@ -296,13 +296,35 @@ async function yedek() {
 
 function odemeler() {
   const pay = K.reduce((t, k) => t + Number(k.nezar), 0), od = O.reduce((t, o) => t + Number(o.tutar), 0);
-  $("#kutular").innerHTML = [["Nezar'ın payı", pay, "#1d4ed8"], ["Murat'ın ödediği", od, "#047857"], ["Kalan ödeme", pay - od, "#b91c1c"]]
-    .map(([a, v, r]) => `<div class="karo" style="background:${r}"><small>${a}</small>${tl(v)}</div>`).join("");
-  const ay = {}; O.forEach(o => (ay[o.tarih.slice(0, 7)] ??= []).push(o));
-  $("#odemeler").innerHTML = `<div class="k t"><h3>Ödemeler (toplam ${tl(od)}, kalan ${tl(pay - od)})</h3>` +
-    tablo(["Tarih", "Tutar", "Açıklama", ""], Object.entries(ay).flatMap(([a, l]) => [
-      `<tr class="grup"><td>${AY[a.slice(5) - 1]} ${a.slice(0, 4)}</td><td>${tl(l.reduce((t, o) => t + Number(o.tutar), 0))}</td><td>${l.length} ödeme</td><td></td></tr>`,
-      ...l.map(o => `<tr><td>${o.tarih}</td><td>${tl(o.tutar)}</td><td>${esc(o.aciklama)}</td><td><button class="sil" onclick="sil('odeme',${+o.id})">Sil</button></td></tr>`)])) + "</div>";
+  $("#kutular").innerHTML = [0, 1].map(n => {
+    const y = +bugun().slice(0, 4) - n, bas = `${y}-01-01`, son = `${y + 1}-01-01`;
+    const t = (l, alan, uyar) => l.filter(x => uyar(x.tarih)).reduce((a, x) => a + Number(x[alan]), 0);
+    const icinde = d => d >= bas && d < son, once = d => d < bas;
+    const devreden = t(K, "nezar", once) - t(O, "tutar", once), p = t(K, "nezar", icinde), o = t(O, "tutar", icinde);
+    return `<h3${n ? ' style="color:#64748b;font-size:13px;margin:6px 0"' : ""}>${y} (${n ? "geçen yıl" : "bu yıl"})</h3><div class="g">` +
+      [["Geçen yıldan devreden", devreden, "#b45309"], ["Nezar'ın payı", p, "#1d4ed8"], ["Murat'ın ödediği", o, "#047857"], ["Kalan ödeme", devreden + p - o, "#b91c1c"]]
+        .map(([a, v, r], i) => `<div class="karo" style="text-align:center;background:${n ? ["#fef3c7;color:#92400e", "#dbeafe;color:#1e40af", "#d1fae5;color:#065f46", "#fee2e2;color:#991b1b"][i] + ";font-size:14px;padding:6px 10px;border:1px solid " + ["#f59e0b", "#60a5fa", "#34d399", "#f87171"][i] : r}"><small>${a}</small>${tl(v)}</div>`).join("") + "</div>";
+  }).join("");
+  const yil = +bugun().slice(0, 4), buAy = +bugun().slice(5, 7), gunAy = bugun().slice(5);
+  const top = l => l.reduce((t, o) => t + Number(o.tutar), 0);
+  const yilin = y => O.filter(o => +o.tarih.slice(0, 4) === y);
+  const G = yilin(yil - 1), B = yilin(yil);
+  const ayin = (l, i) => top(l.filter(o => +o.tarih.slice(5, 7) === i + 1));
+  const satir = (ad, g, b, sinif) => `<tr${sinif ? ' class="grup"' : ""}><td>${ad}</td><td>${tl(g)}</td><td>${b === null ? "-" : tl(b)}</td>` +
+    `<td style="color:${b !== null && b < g ? "#b91c1c" : "#047857"}">${b === null ? "" : (b > g ? "+" : "") + tl(b - g)}</td></tr>`;
+  const kiyas = `<div class="k t"><h3>${yil - 1} - ${yil} karşılaştırması</h3>` +
+    tablo(["Ay", `${yil - 1} (geçen)`, `${yil} (bu yıl)`, "Fark"], [
+      ...AY.map((ad, i) => satir(ad, ayin(G, i), i < buAy || ayin(B, i) ? ayin(B, i) : null)),
+      satir(`1 Ocak - ${+gunAy.slice(3)} ${AY[buAy - 1]}`, top(G.filter(o => o.tarih.slice(5, 10) <= gunAy)), top(B.filter(o => o.tarih.slice(5, 10) <= gunAy)), true),
+      satir("Yıl toplamı", top(G), top(B), true)]) + "</div>";
+  const yillar = [...new Set([yil, ...O.map(o => +o.tarih.slice(0, 4))])].sort((a, b) => b - a);
+  $("#odemeler").innerHTML = kiyas + yillar.map(y => {
+    const ay = {}; yilin(y).forEach(o => (ay[o.tarih.slice(0, 7)] ??= []).push(o));
+    return `<div class="k t"><h3>${y} yılı${y === yil ? " (bu yıl)" : y === yil - 1 ? " (geçen yıl)" : ""}: ${tl(top(yilin(y)))}</h3>` +
+      tablo(["Tarih", "Tutar", "Açıklama", ""], Object.entries(ay).flatMap(([a, l]) => [
+        `<tr class="grup"><td>${AY[a.slice(5) - 1]} ${y}</td><td>${tl(top(l))}</td><td>${l.length} ödeme</td><td></td></tr>`,
+        ...l.map(o => `<tr><td>${o.tarih}</td><td>${tl(o.tutar)}</td><td>${esc(o.aciklama)}</td><td><button class="sil" onclick="sil('odeme',${+o.id})">Sil</button></td></tr>`)])) + "</div>";
+  }).join("");
 }
 $("#oform").onsubmit = async e => {
   e.preventDefault(); const f = e.target, tutar = sayi(f.tutar.value);
