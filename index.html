@@ -25,9 +25,10 @@ button{border-radius:999px}nav button{border-radius:0}.gizli,#fis{display:none}
 tbody tr.odendi td{background:#bbf7d0}
 </style></head><body>
 <header>Doctor Mobile Kayıt</header>
-<div id="giris" style="max-width:340px;margin:30px auto" class="k">
-<label>E-posta<input id="eposta" type="email"></label><label>Şifre<input id="sifre" type="password"></label>
-<p><button class="ana" id="girbtn">Giriş yap</button></p></div>
+<form id="giris" style="max-width:340px;margin:30px auto" class="k">
+<label>E-posta<input id="eposta" name="username" type="email" autocomplete="username" required></label><label>Şifre<input id="sifre" name="password" type="password" autocomplete="current-password" required></label>
+<label><input type="checkbox" id="hatirla" style="width:auto"> Beni hatırla</label>
+<p><button class="ana" id="girbtn">Giriş yap</button></p></form>
 <div id="uyg" hidden>
 <nav><button data-s="client" hidden>Müşteri kaydı</button><button data-s="kayitlarim" hidden>Müşteri kayıtları</button><button data-s="yeni" class="on">Yeni kayıt</button><button data-s="liste">Kayıtlar</button><button data-s="rapor">Raporlar</button><button data-s="odeme">Ödemeler</button><button data-s="profil">Profilim</button><button data-s="siparis" hidden>Sipariş formu</button><button data-s="siparisler">Siparişler</button><button data-s="iade">İade</button></nav>
 <main>
@@ -681,7 +682,23 @@ async function basla() {
   setInterval(bekleyenler, 30000);
   await siparisYukle(); setInterval(siparisYukle, 20000);
 }
-$("#girbtn").onclick = async () => { hata(await sb.auth.signInWithPassword({email: $("#eposta").value.trim(), password: $("#sifre").value})); basla(); };
-$("#sifre").onkeydown = e => { if (e.key === "Enter") $("#girbtn").click(); };
-sb.auth.getSession().then(r => { if (r.data.session) basla(); });
+$("#eposta").value = localStorage.getItem("eposta") || "";
+$("#hatirla").checked = localStorage.getItem("hatirla") !== "0";
+$("#giris").onsubmit = async e => {
+  e.preventDefault();
+  const eposta = $("#eposta").value.trim(), sifre = $("#sifre").value, isaretli = $("#hatirla").checked;
+  hata(await sb.auth.signInWithPassword({email: eposta, password: sifre}));
+  localStorage.setItem("hatirla", isaretli ? "1" : "0");
+  isaretli ? localStorage.setItem("eposta", eposta) : localStorage.removeItem("eposta");
+  sessionStorage.setItem("acik", "1");
+  // şifre sayfada saklanmaz; tarayıcının kendi şifre kasasına kaydetmesi istenir
+  if (isaretli && window.PasswordCredential) try { await navigator.credentials.store(new PasswordCredential({id: eposta, password: sifre})); } catch {}
+  basla();
+};
+sb.auth.getSession().then(async r => {
+  if (!r.data.session) return;
+  // "Beni hatırla" işaretsizse oturum yalnızca sekme açıkken sürer
+  if (localStorage.getItem("hatirla") === "0" && !sessionStorage.getItem("acik")) return sb.auth.signOut({scope: "local"});
+  basla();
+});
 </script></body></html>

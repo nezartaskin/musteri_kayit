@@ -224,6 +224,9 @@ def ayarlari_yaz(ad, veri):
 
 os.makedirs(AYAR_KLASORU, exist_ok=True)
 ayar = ayarlari_oku("ayar.json", {})
+if ayar.get("hatirla") is False and ayar.get("yenileme"):  # hatırlanmıyorsa her açılışta giriş istenir
+    ayar["yenileme"] = ""
+    ayarlari_yaz("ayar.json", ayar)
 kuyruk = ayarlari_oku("kuyruk.json", [])      # internet yokken alınan kayıtlar
 veri = ayarlari_oku("onbellek.json", {"bekleyen": [], "onayli": []})
 oturum = {"jeton": None, "son": 0}
@@ -1186,6 +1189,38 @@ iade_izle()
 iade_dongu()
 
 # Giriş
+def windows_sifrele(veri, coz=False):
+    """Windows'un kullanıcıya özel şifrelemesi (DPAPI): başka bilgisayarda veya kullanıcıda açılamaz."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Blok(ctypes.Structure):
+        _fields_ = [("n", wintypes.DWORD), ("p", ctypes.c_void_p)]
+
+    tampon = ctypes.create_string_buffer(veri, len(veri))
+    girdi, cikti = Blok(len(veri), ctypes.cast(tampon, ctypes.c_void_p)), Blok()
+    islev = ctypes.windll.crypt32.CryptUnprotectData if coz else ctypes.windll.crypt32.CryptProtectData
+    if not islev(ctypes.byref(girdi), None, None, None, None, 1, ctypes.byref(cikti)):
+        raise OSError("şifreleme başarısız")
+    sonuc = ctypes.string_at(cikti.p, cikti.n)
+    ctypes.windll.kernel32.LocalFree(ctypes.c_void_p(cikti.p))
+    return sonuc
+
+def hatirlanan_sifre():
+    try:
+        return windows_sifrele(base64.b64decode(ayar["sifreli"]), coz=True).decode()
+    except Exception:
+        return ""
+
+def giris_hatirla(isaretli, eposta, sifre):
+    sifreli = ""
+    if isaretli:
+        try:
+            sifreli = base64.b64encode(windows_sifrele(sifre.encode())).decode()
+        except Exception:
+            pass  # şifrelenemiyorsa şifre hiç saklanmaz
+    ayar_yaz(hatirla=bool(isaretli), eposta=eposta if isaretli else "", sifreli=sifreli)
+
 def giris_penceresi():
     d = tk.Toplevel(pencere, bg="white", padx=40, pady=24)
     d.title("Client Girişi")
@@ -1197,6 +1232,10 @@ def giris_penceresi():
         e = ttk.Entry(d, width=34, show=gizli)
         e.pack(pady=(2, 10))
         kutular.append(e)
+    kutular[0].insert(0, ayar_oku("eposta"))
+    kutular[1].insert(0, hatirlanan_sifre())
+    hatirla = tk.BooleanVar(value=ayar_oku("hatirla", True))
+    ttk.Checkbutton(d, text="Beni hatırla", variable=hatirla).pack(anchor="w", pady=(0, 8))
     hata_etiketi = tk.Label(d, bg="white", fg="#DC2626", wraplength=280)
     hata_etiketi.pack()
     sonuc = []
@@ -1210,6 +1249,7 @@ def giris_penceresi():
                 return hata_etiketi.config(text="Bu hesabın yetkisi yok.")
         except Exception as hata:
             return hata_etiketi.config(text=f"Giriş yapılamadı. {hata}")
+        giris_hatirla(hatirla.get(), kutular[0].get().strip(), kutular[1].get())
         sonuc.append(True)
         d.destroy()
 
@@ -1234,7 +1274,7 @@ def ac():
     guncelle(elle=False)  # açılışta yeni sürüm var mı
 
 def cikis():
-    if messagebox.askyesno("Çıkış", "Hesaptan çıkılsın mı? Tekrar girmek için e-posta ve şifre gerekir."):
+    if messagebox.askyesno("Çıkış", "Hesaptan çıkılsın mı? Tekrar girmek için Giriş Yap'a basmak gerekir."):
         ayar_yaz(yenileme="")
         defter.select(s_yeni)
         kilitle()
