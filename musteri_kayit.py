@@ -125,6 +125,33 @@ else:
                            "İkinci kez açılamaz; görev çubuğundan açık olan pencereye geçin.")
     sys.exit()
 
+# ---------- GÜNCELLEMEDEN KALAN ESKİ DOSYA ----------
+def gizle(yol):
+    """Windows'ta dosyayı gizli yapar."""
+    try:
+        import ctypes
+        ctypes.windll.kernel32.SetFileAttributesW(yol, 2)
+    except Exception:
+        pass
+
+def eski_temizle():
+    if not getattr(sys, "frozen", False):
+        return
+    eski = sys.executable + ".eski"
+
+    def calis():
+        for _ in range(60):  # eski program tam kapanana kadar silinemez
+            if not os.path.exists(eski):
+                return
+            gizle(eski)
+            try:
+                os.remove(eski)
+            except OSError:
+                time.sleep(1)
+    threading.Thread(target=calis, daemon=True).start()
+
+eski_temizle()
+
 pencere = tk.Tk()
 pencere.title("Müşteri Kayıt Programı")
 pencere.geometry("1360x760")
@@ -1196,6 +1223,7 @@ def guncelle():
             raise OSError("İndirme eksik kaldı, tekrar deneyin.")
         yedek_al()
         os.replace(exe, exe + ".eski")
+        gizle(exe + ".eski")  # klasörde görünmesin
         try:
             os.replace(exe + ".yeni", exe)
         except OSError:
@@ -1238,10 +1266,6 @@ ttk.Button(k, text="Yedeği WhatsApp ile Gönder", command=yedek_whatsapp).pack(
 yedek_durum = ttk.Label(k, wraplength=800)
 yedek_durum.pack(anchor="w", pady=6)
 
-try:
-    os.remove(sys.executable + ".eski") if getattr(sys, "frozen", False) else None
-except OSError:
-    pass
 mesaj_izle()
 yedekle()
 
